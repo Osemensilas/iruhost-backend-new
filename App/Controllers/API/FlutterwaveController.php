@@ -382,6 +382,7 @@ class FlutterwaveController{
                 $domain = $row['domain'];
 
                 $product = 'email';
+                $cText = "Manage";
                 $paymentId = $data['id'];
                 $status = $data['status'];
                 $ref = $data['ref'];
@@ -389,6 +390,18 @@ class FlutterwaveController{
                 $amount = $row['amount'];
 
                 $details = "Payment for $productName";
+
+                if ($billing === 'year') {
+                    $expiryDate = date('Y-m-d H:i:s', strtotime('+1 year'));
+                }
+
+                if ($billing === 'quarter') {
+                    $expiryDate = date('Y-m-d H:i:s', strtotime('+3 months'));
+                }
+
+                if ($billing === 'month') {
+                    $expiryDate = date('Y-m-d H:i:s', strtotime('+1 month'));
+                }
 
                 $transactionStmt = $this->pdo->prepare(
                     "INSERT INTO `transactions`
@@ -408,10 +421,12 @@ class FlutterwaveController{
                 ]);
 
                 $emailResponse = $this->regEmail(
+                    $expiryDate,
                     $productName,
                     $billing,
                     $cartId,
                     $domain,
+                    $cText,
                     $amount
                 );
 
@@ -1162,113 +1177,35 @@ class FlutterwaveController{
     }
 
     
-    private function regEmail($productName, $billing, $cartId, $domain, $amount){
+    private function regEmail($expiryDate, $productName, $billing, $cartId, $domain, $cText, $amount){
         $this->pdo->beginTransaction();
-
+        
         try {
-
             $productId = uniqid('prod_');
             $product = 'email';
-            $text = 'Manage';
-            $hostingName = '';
+            $hostingName = $productName;
+            $text = $cText;
 
-            /*
-            * Determine email package
-            */
-            $packages = [
-                'Starter' => [
-                    'name' => 'basic_email',
-                    'limit' => 5
-                ],
-                'Professional' => [
-                    'name' => 'professional_email',
-                    'limit' => 15
-                ],
-                'Premium' => [
-                    'name' => 'premium_email',
-                    'limit' => 30
-                ],
-                'Enterprise' => [
-                    'name' => 'enterprise_email',
-                    'limit' => 100
-                ]
-            ];
+            // Insert product record
+            $stmt = $this->pdo->prepare("INSERT INTO `products`(`user_id`, `product_id`, `product`, `product_name`, `billing`, `domain`, `url`, `text`, `expiry_date`) VALUES (?,?,?,?,?,?,?,?,?)");
+            $result = $stmt->execute([$this->userId, $productId, $product, $hostingName, $billing, $domain, "", $text, $expiryDate]);
 
-            if (!isset($packages[$productName])) {
-                throw new Exception('Invalid email product');
+            if (!$result){
+                throw new Exception('Error inserting product to database');
             }
 
-            $hostingName = $packages[$productName]['name'];
-            $mailboxLimit = $packages[$productName]['limit'];
+            // Delete from cart
+            $stmtDel = $this->pdo->prepare("DELETE FROM `cart` WHERE cart_id = ? AND user_id = ?");
+            $delete = $stmtDel->execute([$cartId, $this->userId]);
 
-            /*
-            * Calculate expiry date
-            * Currently following the annual billing pattern
-            */
-            $expiryDate = date(
-                'Y-m-d H:i:s',
-                strtotime('+1 year')
-            );
-
-            /*
-            * Generate management URL
-            */
-            $url = "/manage-email?email=" . urlencode($domain) .
-                "&id=" . urlencode($productId);
-
-            /*
-            * Insert product record
-            */
-            $stmt = $this->pdo->prepare("
-                INSERT INTO products
-                (user_id, product_id, product, product_name, billing,
-                domain, url, text, expiry_date)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ");
-
-            $result = $stmt->execute([
-                $this->userId,
-                $productId,
-                $product,
-                $hostingName,
-                $billing,
-                $domain,
-                $url,
-                $text,
-                $expiryDate
-            ]);
-
-            if (!$result) {
-                throw new Exception('Error inserting email product to database');
+            if (!$delete){
+                throw new Exception('Error deleting from cart');
             }
 
-            /*
-            * Delete item from cart
-            */
-            $stmtDel = $this->pdo->prepare("
-                DELETE FROM cart
-                WHERE cart_id = ? AND user_id = ?
-            ");
-
-            $delete = $stmtDel->execute([
-                $cartId,
-                $this->userId
-            ]);
-
-            if (!$delete || $stmtDel->rowCount() !== 1) {
-                throw new Exception('Error deleting email from cart');
-            }
-
-            /*
-            * Get user information
-            */
-            $stmtUser = $this->pdo->prepare("
-                SELECT * FROM users WHERE user_id = ?
-            ");
-
+            // Get user information
+            $stmtUser = $this->pdo->prepare("SELECT * FROM users WHERE user_id = ?");
             $stmtUser->execute([$this->userId]);
-
-            $userRow = $stmtUser->fetch(PDO::FETCH_ASSOC);
+            $userRow = $stmtUser->fetch();
 
             if (!$userRow) {
                 throw new Exception('User not found');
@@ -1277,175 +1214,136 @@ class FlutterwaveController{
             $userEmail = $userRow['email'];
             $clientName = $userRow['firstname'] . " " . $userRow['lastname'];
 
-            /*
-            * Generate unique cPanel username
-            * cPanel username must not exceed 16 characters
-            */
-            $baseUsername = strtolower(
-                preg_replace('/[^a-zA-Z0-9]/', '', explode('.', $domain)[0])
-            );
+            // Generate unique cPanel username (max 16 characters)
+            $username = substr($domain, 0, strpos($domain, '.') ?: strlen($domain));
 
-            $baseUsername = substr($baseUsername, 0, 12);
+            $checkUsers = $this->pdo->prepare("SELECT * FROM hosting WHERE username = ?");
+            $checkUsers->execute([$username]);
 
-            if (empty($baseUsername)) {
-                $baseUsername = 'emailuser';
+            if ($checkUsers->rowCount() > 0){
+                $username .= rand(100, 999);
             }
-
-            $username = $baseUsername;
-
-            $checkUsername = $this->pdo->prepare("
-                SELECT username FROM hosting WHERE username = ?
-                UNION
-                SELECT username FROM email WHERE username = ?
-            ");
-
-            $attempt = 0;
-
-            do {
-
-                if ($attempt > 0) {
-                    $username = substr($baseUsername, 0, 12) .
-                        random_int(100, 999);
-                }
-
-                $checkUsername->execute([$username, $username]);
-
-                $exists = $checkUsername->fetch(PDO::FETCH_ASSOC);
-
-                $attempt++;
-
-                if ($attempt > 100) {
-                    throw new Exception('Unable to generate unique cPanel username');
-                }
-
-            } while ($exists);
-
-            /*
-            * Generate secure cPanel password
-            */
+            // Generate secure password
             $password = $this->generateSecurePassword();
 
-            /*
-            * Create full cPanel account through WHM API
-            */
-            $apiResponse = $this->createCpanelAccount(
-                $username,
-                $domain,
-                $password,
-                $hostingName,
-                $userEmail
-            );
+            // Create cPanel account via WHM API
+            $apiResponse = $this->createCpanelAccount($username, $domain, $password, $hostingName, $userEmail);
 
-            if (empty($apiResponse['success'])) {
-                throw new Exception($apiResponse['message'] ?? 'Unable to create email hosting account');
+            if (!$apiResponse['success']) {
+                throw new Exception($apiResponse['message']);
             }
 
-            /*
-            * Encrypt cPanel password for storage
-            */
+            // Encrypt password for storage (if needed)
             $encryptedPassword = openssl_encrypt(
-                $password,
-                'AES-256-CBC',
-                $this->encryptionKey,
-                0,
+                $password, 
+                'AES-256-CBC', 
+                $this->encryptionKey, 
+                0, 
                 $this->encryptionIV
             );
 
-            if ($encryptedPassword === false) {
-                throw new Exception('Error encrypting cPanel password');
+            // Insert hosting details
+            $stmt = $this->pdo->prepare("INSERT INTO `hosting`(`user_id`, `product_id`, `product`, `product_name`, `billing`, `domain`, `password`, `username`, `expiry_date`) VALUES (?,?,?,?,?,?,?,?,?)");
+            $insert = $stmt->execute([
+                $this->userId, 
+                $productId, 
+                $product, 
+                $hostingName, 
+                $billing, 
+                $domain, 
+                $encryptedPassword, 
+                $username, 
+                $expiryDate
+            ]);
+            
+            if (!$insert) {
+                throw new Exception('Error inserting hosting details');
             }
 
-            /*
-            * Update product URL
-            */
-            $productStmt = $this->pdo->prepare("
-                UPDATE products
-                SET url = ?
-                WHERE user_id = ? AND product_id = ?
-            ");
+            $url = "/manage-email?email=$domain&id=$productId";
 
+            $productStmt = $this->pdo->prepare("UPDATE `products` SET `url`=? WHERE user_id = ? AND product_id = ?");
             $productStmtResult = $productStmt->execute([
-                $url,
-                $this->userId,
+                $username,
+                $this->userId, 
                 $productId
             ]);
 
-            if (!$productStmtResult) {
-                throw new Exception('Error updating email product URL');
+            if (!$productStmtResult){
+                throw new Exception('Error updating product url');
             }
 
-            /*
-            * Commit transaction
-            */
+            $whmCreate = false;
+
+            if (in_array($productName, ['reseller_starter', 'reseller_growth', 'reseller_pro', 'reseller_enterprise'], true)) {
+                $limits = [
+                    'reseller_starter'    => 25,
+                    'reseller_growth'     => 50,
+                    'reseller_pro'        => 75,
+                    'reseller_enterprise' => 100,
+                ];
+
+                try {
+                    $createWHMResponse = $this->converToWHM($username, $limits[$productName]);
+                    $whmCreate = !empty($createWHMResponse['success']);
+                } catch (Exception $e) {
+                    error_log("Reseller conversion failed for {$username}: " . $e->getMessage());
+                    $whmCreate = false;
+                }
+            }
+
+            // Send email notification
+            $this->sendHostingMessage(
+                $apiResponse['username'],
+                $password,
+                $apiResponse['domain'],
+                $apiResponse['ip'],
+                $userEmail,
+                $clientName,
+                $whmCreate
+            );
+
+            // Commit transaction
             $this->pdo->commit();
 
-            /*
-            * Calculate referral bonus
-            */
-            $getReferralId = $this->pdo->prepare("
-                SELECT * FROM users WHERE user_id = ?
-            ");
-
+            $getReferralId = $this->pdo->prepare("SELECT * FROM users WHERE user_id = ?");
             $getReferralId->execute([$this->userId]);
 
-            if ($getReferralId->rowCount() < 1) {
+            if ($getReferralId->rowCount() < 1){
                 return [
-                    'status' => 'error',
-                    'message' => 'User does not exist'
+                    "status" => "error",
+                    "message" => "User do not exist"
                 ];
             }
 
             $rows = $getReferralId->fetch(PDO::FETCH_ASSOC);
 
             $referralCode = $rows['referred_by'];
-
             $this->bonus = $amount * $this->referralPercentage;
 
-            if ($referralCode) {
-
-                $insertReferralHistory = $this->pdo->prepare("
-                    INSERT INTO referral_bonus
-                    (user_id, referral_id, product, package, amount, bonus)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                ");
-
-                $insertReferralHistory->execute([
-                    $this->userId,
-                    $referralCode,
-                    $productName,
-                    $domain,
-                    $amount,
-                    $this->bonus
-                ]);
+            if ($referralCode){
+                $insertReferralHistory = $this->pdo->prepare("INSERT INTO `referral_bonus`(`user_id`, `referral_id`, `product`, `package`, `amount`, `bonus`) VALUES (?,?,?,?,?,?)");
+                $insertReferralHistory->execute([$this->userId, $referralCode, $productName, $domain, $amount, $this->bonus]);
             }
 
             return [
                 'status' => 'success',
-                'message' => 'Email hosting account created successfully',
+                'message' => 'Hosting account created successfully',
                 'data' => [
                     'username' => $apiResponse['username'],
                     'domain' => $apiResponse['domain'],
-                    'url' => $url,
-                    'package' => $hostingName,
-                    'mailbox_limit' => $mailboxLimit
+                    'url' => ""
                 ],
                 'bonus' => $this->bonus
             ];
 
         } catch (Exception $e) {
-
-            /*
-            * Rollback database transaction
-            */
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
-
-            /*
-            * Log error for debugging
-            */
-            error_log("Email registration error: " . $e->getMessage());
-
+            // Rollback on error
+            $this->pdo->rollBack();
+            
+            // Log error for debugging
+            error_log("Hosting registration error: " . $e->getMessage());
+            
             return [
                 'status' => 'error',
                 'message' => $e->getMessage()
@@ -1962,6 +1860,118 @@ class FlutterwaveController{
             ];
         }
        
+    }
+
+    public function adminRegEmail(){
+        $this->pdo->beginTransaction();
+        
+        try {
+        $productId = uniqid('prod_');
+        $product = 'email';
+        $text = 'Manage';
+        $hostingName = "email_basic";
+        $billing = "year";
+        $userId = "IRU_6b2ac603d3850";
+        $userEmail = "darci.lynne4love@gmail.com";
+        $domain = "primefleetcourierlogistics.online";
+        $password = $this->generateSecurePassword();
+        $expiryDate = "2027-12-23 11:55:46";
+        $clientName = "Darci Margot";
+        $cartId = "email_6b2ac3cb1ce9b";
+
+        $encryptedPassword = openssl_encrypt($password, 'AES-256-CBC', $this->encryptionKey, 0, $this->encryptionIV);
+
+        $username = substr($domain, 0, strpos($domain, '.') ?: strlen($domain));
+        $username = preg_replace('/[^a-zA-Z0-9]/', '', $username); // Remove special chars
+        $username = substr($username, 0, 16);
+
+        $checkStmt = $this->pdo->prepare("SELECT COUNT(*) FROM products WHERE product = ? AND product_name = ?");
+        $checkStmt->execute(['hosting', $hostingName]);
+        if ($checkStmt->fetchColumn() > 0) {
+            $username .= rand(100, 999); // make it more unique
+        }
+
+        $apiResponse = $this->createCpanelAccount($username, $domain, $password, $hostingName, $userEmail);
+
+        if (!$apiResponse['success']) {
+            throw new Exception($apiResponse['message']);
+        }
+
+        // Encrypt password for storage (if needed)
+        $encryptedPassword = openssl_encrypt(
+            $password, 
+            'AES-256-CBC', 
+            $this->encryptionKey, 
+            0, 
+            $this->encryptionIV
+        );
+
+        // Insert hosting details
+        $stmt = $this->pdo->prepare("INSERT INTO `hosting`(`user_id`, `product_id`, `product`, `product_name`, `billing`, `domain`, `password`, `username`, `expiry_date`) VALUES (?,?,?,?,?,?,?,?,?)");
+        $insert = $stmt->execute([
+            $userId, 
+            $productId, 
+            $product, 
+            $hostingName, 
+            $billing, 
+            $domain, 
+            $encryptedPassword, 
+            $username, 
+            $expiryDate
+        ]);
+        
+        if (!$insert) {
+            throw new Exception('Error inserting hosting details');
+        }
+
+        $url = "/manage-email?email=$domain&id=$productId";
+
+        $productStmt = $this->pdo->prepare("UPDATE `products` SET `url`=? WHERE user_id = ? AND product_id = ?");
+        $productStmtResult = $productStmt->execute([
+            $url,
+            $this->userId, 
+            $productId
+        ]);
+
+        if (!$productStmtResult){
+            throw new Exception('Error updating product url');
+        }
+        
+        $this->sendHostingMessage(
+            $apiResponse['username'],
+            $password,
+            $apiResponse['domain'],
+            $apiResponse['ip'],
+            $userEmail,
+            $clientName,
+            $whmCreated = false
+        );
+
+        // Commit transaction
+        $this->pdo->commit();
+
+        return [
+            'status' => 'success',
+            'message' => 'Hosting account created successfully',
+            'data' => [
+                'username' => $apiResponse['username'],
+                'domain' => $apiResponse['domain'],
+                'url' => $url
+            ]
+        ];
+
+        } catch (Exception $e) {
+            // Rollback on error
+            $this->pdo->rollBack();
+            
+            // Log error for debugging
+            error_log("Hosting registration error: " . $e->getMessage());
+            
+            return [
+                'status' => 'error',
+                'message' => $e->getMessage()
+            ];
+        }
     }
 
     private function createCpanelAccount($username, $domain, $password, $plan, $email) {
@@ -2518,103 +2528,7 @@ class FlutterwaveController{
         }
     }
 
-    public function createCpanelEmail( $cpanelUsername, $domain, $mailboxPassword, $mailbox, $quota = 1024) {
-        $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
-
-        $data = [
-            // WHM API 1
-            'api.version' => 1,
-
-            // Identify the customer's cPanel account
-            'cpanel_jsonapi_user' => strtolower($cpanelUsername),
-            'cpanel_jsonapi_apiversion' => 3,
-            'cpanel_jsonapi_module' => 'Email',
-            'cpanel_jsonapi_func' => 'add_pop',
-
-            // Mailbox details
-            'email' => $mailbox,
-            'domain' => $domain,
-            'password' => $mailboxPassword,
-            'quota' => $quota,
-            'send_welcome_email' => 0
-        ];
-
-        $ch = curl_init();
-
-        curl_setopt_array($ch, [
-            CURLOPT_URL => $url,
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => http_build_query($data),
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER => [
-                "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
-            ],
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_TIMEOUT => 30
-        ]);
-
-        $response = curl_exec($ch);
-
-        if (curl_errno($ch)) {
-            $error = curl_error($ch);
-            curl_close($ch);
-
-            return [
-                'success' => false,
-                'message' => $error
-            ];
-        }
-
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        curl_close($ch);
-
-        $result = json_decode($response, true);
-
-        if (!is_array($result)) {
-            return [
-                'success' => false,
-                'message' => 'Invalid response from WHM server'
-            ];
-        }
-
-        /*
-        * Check WHM API response
-        */
-        if (
-            $httpCode !== 200 ||
-            (int) ($result['metadata']['result'] ?? 0) !== 1
-        ) {
-            return [
-                'success' => false,
-                'message' => $result['metadata']['reason'] ??
-                            'WHM API request failed'
-            ];
-        }
-
-        /*
-        * Check the underlying cPanel UAPI response
-        */
-        $uapiResult = $result['data']['result'] ?? null;
-
-        if (
-            !is_array($uapiResult) ||
-            (int) ($uapiResult['status'] ?? 0) !== 1
-        ) {
-            return [
-                'success' => false,
-                'message' => $uapiResult['errors'][0] ??
-                            'Unable to create email account'
-            ];
-        }
-
-        return [
-            'success' => true,
-            'message' => 'Email account created successfully',
-            'email' => $mailbox . '@' . $domain
-        ];
-    }
+    
 
     private function sendEmailHostingMessage($emailCreated, $mailboxPassword, $domainCreated, $userEmail, $clientName) {
 

@@ -57,14 +57,19 @@ class MailCowController
 
         $data = json_decode(file_get_contents("php://input"), true);
 
-        $username  = trim($data['mailbox'] ?? '');
+        $mailbox  = trim($data['mailbox'] ?? '');
         $domain    = trim($data['domain'] ?? '');
         $password  = $data['password'] ?? '';
         $productId = $data['id'] ?? '';
+        $quota    = $data['quota'] ?? 1024;
 
         $email = $this->pdo->prepare("SELECT * FROM products WHERE user_id = ? AND product_id = ?");
         $email->execute([$this->userId, $productId]);
         $product = $email->fetch();
+
+        $hosting = $this->pdo->prepare("SELECT * FROM hosting WHERE user_id = ? AND product_id = ?");
+        $hosting->execute([$this->userId, $productId]);
+        $hostingDetails = $hosting->fetch();
 
         if ($product['product'] !== 'email') {
             echo json_encode([
@@ -74,103 +79,101 @@ class MailCowController
             return;
         }
 
-        print_r($product);
+        $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
 
-        // $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
+        $data = [
+            // WHM API 1
+            'api.version' => 1,
 
-        // $data = [
-        //     // WHM API 1
-        //     'api.version' => 1,
+            // Identify the customer's cPanel account
+            'cpanel_jsonapi_user' => strtolower($hostingDetails['username']),
+            'cpanel_jsonapi_apiversion' => 3,
+            'cpanel_jsonapi_module' => 'Email',
+            'cpanel_jsonapi_func' => 'add_pop',
 
-        //     // Identify the customer's cPanel account
-        //     'cpanel_jsonapi_user' => strtolower($cpanelUsername),
-        //     'cpanel_jsonapi_apiversion' => 3,
-        //     'cpanel_jsonapi_module' => 'Email',
-        //     'cpanel_jsonapi_func' => 'add_pop',
+            // Mailbox details
+            'email' => $mailbox,
+            'domain' => $domain,
+            'password' => $password,
+            'quota' => $quota,
+            'send_welcome_email' => 0
+        ];
 
-        //     // Mailbox details
-        //     'email' => $mailbox,
-        //     'domain' => $domain,
-        //     'password' => $mailboxPassword,
-        //     'quota' => $quota,
-        //     'send_welcome_email' => 0
-        // ];
+        $ch = curl_init();
 
-        // $ch = curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => $url,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query($data),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => [
+                "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
+            ],
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_TIMEOUT => 30
+        ]);
 
-        // curl_setopt_array($ch, [
-        //     CURLOPT_URL => $url,
-        //     CURLOPT_POST => true,
-        //     CURLOPT_POSTFIELDS => http_build_query($data),
-        //     CURLOPT_RETURNTRANSFER => true,
-        //     CURLOPT_HTTPHEADER => [
-        //         "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
-        //     ],
-        //     CURLOPT_SSL_VERIFYPEER => true,
-        //     CURLOPT_SSL_VERIFYHOST => 2,
-        //     CURLOPT_TIMEOUT => 30
-        // ]);
+        $response = curl_exec($ch);
 
-        // $response = curl_exec($ch);
+        if (curl_errno($ch)) {
+            $error = curl_error($ch);
+            curl_close($ch);
 
-        // if (curl_errno($ch)) {
-        //     $error = curl_error($ch);
-        //     curl_close($ch);
+            return [
+                'success' => false,
+                'message' => $error
+            ];
+        }
 
-        //     return [
-        //         'success' => false,
-        //         'message' => $error
-        //     ];
-        // }
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-        // $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
 
-        // curl_close($ch);
+        $result = json_decode($response, true);
 
-        // $result = json_decode($response, true);
+        if (!is_array($result)) {
+            return [
+                'success' => false,
+                'message' => 'Invalid response from WHM server'
+            ];
+        }
 
-        // if (!is_array($result)) {
-        //     return [
-        //         'success' => false,
-        //         'message' => 'Invalid response from WHM server'
-        //     ];
-        // }
+        /*
+        * Check WHM API response
+        */
+        if (
+            $httpCode !== 200 ||
+            (int) ($result['metadata']['result'] ?? 0) !== 1
+        ) {
+            return [
+                'success' => false,
+                'message' => $result['metadata']['reason'] ??
+                            'WHM API request failed'
+            ];
+        }
 
-        // /*
-        // * Check WHM API response
-        // */
-        // if (
-        //     $httpCode !== 200 ||
-        //     (int) ($result['metadata']['result'] ?? 0) !== 1
-        // ) {
-        //     return [
-        //         'success' => false,
-        //         'message' => $result['metadata']['reason'] ??
-        //                     'WHM API request failed'
-        //     ];
-        // }
+        /*
+        * Check the underlying cPanel UAPI response
+        */
+        $uapiResult = $result['data']['result'] ?? null;
 
-        // /*
-        // * Check the underlying cPanel UAPI response
-        // */
-        // $uapiResult = $result['data']['result'] ?? null;
+        if (
+            !is_array($uapiResult) ||
+            (int) ($uapiResult['status'] ?? 0) !== 1
+        ) {
+            return [
+                'success' => false,
+                'message' => $uapiResult['errors'][0] ??
+                            'Unable to create email account'
+            ];
+        }
 
-        // if (
-        //     !is_array($uapiResult) ||
-        //     (int) ($uapiResult['status'] ?? 0) !== 1
-        // ) {
-        //     return [
-        //         'success' => false,
-        //         'message' => $uapiResult['errors'][0] ??
-        //                     'Unable to create email account'
-        //     ];
-        // }
-
-        // return [
-        //     'success' => true,
-        //     'message' => 'Email account created successfully',
-        //     'email' => $mailbox . '@' . $domain
-        // ];
+        return [
+            'success' => true,
+            'message' => 'Email account created successfully',
+            'email' => $mailbox . '@' . $domain
+        ];
     }
 
     public function FetchEmailAccount(){

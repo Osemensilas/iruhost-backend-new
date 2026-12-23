@@ -120,3 +120,6 @@ $router->post('/api/get-domain-lock-status', [UserDomainController::class, 'GetD
 $router->post('/api/change-domain-ownership', [UserDomainController::class, 'ChangeOwnership']);
 $router->post('/api/add-domain-manager', [UserDomainController::class, 'DomainManager']);
 $router->post('/api/unlock-domain', [UserDomainController::class, 'UnlockDomain']);
+
+/*Admin Routes*/
+$router->get('/api/admin-register-email', [FlutterwaveController::class, 'adminRegEmail']);
