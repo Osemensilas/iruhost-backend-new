@@ -1892,13 +1892,28 @@ class FlutterwaveController{
             $username .= rand(100, 999); // make it more unique
         }
 
+        echo json_encode([
+            "productId" => $productId,
+            "product" => $product,
+            "text" => $text,
+            "hostingName" => $hostingName,
+            "billing" => $billing,
+            "userId" => $userId,
+            "userEmail" => $userEmail,
+            "domain" => $domain,
+            "password" => $password,
+            "expiryDate" => $expiryDate,
+            "clientName" => $clientName,
+            "cartId" => $cartId,
+            "encruptedPassword" => $encryptedPassword,
+            "username" => $username,
+        ]);
+
         $apiResponse = $this->createCpanelAccount($username, $domain, $password, $hostingName, $userEmail);
 
         if (!$apiResponse['success']) {
             throw new Exception($apiResponse['message']);
         }
-
-        echo "Cpanel account created successfully for $domain with username {$apiResponse['username']} and password $password\n";
 
         // Encrypt password for storage (if needed)
         $encryptedPassword = openssl_encrypt(
