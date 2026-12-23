@@ -66,6 +66,14 @@ class MailCowController
         $email->execute([$this->userId, $productId]);
         $product = $email->fetch();
 
+        if ($product['product'] !== 'email') {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Invalid product type'
+            ]);
+            return;
+        }
+
         print_r($product);
 
         // $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
