@@ -16,6 +16,16 @@ class MailCowController
     protected $userId;
     protected $pdo;
 
+    protected $smtpPassword;
+    protected $smtpUsername;
+    protected $smtpHost;
+    protected $smtpPort;
+    protected $smtpEncryption;
+
+    protected $whmUsername;
+    protected $whmApiToken;
+    protected $whmHostname;
+
     public function __construct(){
 
         $dotenv = Dotenv::createImmutable(__DIR__ . '/../../../');
@@ -31,170 +41,121 @@ class MailCowController
         $this->pdo = DB::connection();
         $this->encryptionKey = hash('sha256', $_ENV['ENCRYPTION_KEY']);
         $this->encryptionIV = substr(hash('sha256', $_ENV['ENCRYPTION_IV']), 0, 16);
+
+        $this->smtpHost = $_ENV['SMTP_HOST'] ?? null;
+        $this->smtpPort = $_ENV['SMTP_PORT'] ?? null;
+        $this->smtpUsername = $_ENV['SMTP_USERNAME'] ?? null;
+        $this->smtpPassword = $_ENV['SMTP_PASSWORD'] ?? null;
+        $this->smtpEncryption = $_ENV['SMTP_ENCRYPTION'] ?? null;
+
+        $this->whmUsername = $_ENV['WHM_USERNAME'] ?? null;
+        $this->whmApiToken = $_ENV['WHM_API_TOKEN'] ?? null;
+        $this->whmHostname = $_ENV['WHM_HOST'] ?? null;
     }
 
-    public function CreateEmailAccount()
-    {
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Invalid request method'
-            ]);
-            return;
-        }
+    public function CreateEmailAccount() {
 
-        if (!isset($_SESSION['user'])){
-            echo json_encode(['status' => 'error', 'message' => 'Invalid user']);
-            return;
-        }
+        $email = $this->pdo->prepare("SELECT * FROM products WHERE user_id = ? AND product = 'email'");
+        $email->execute([$this->userId]);
+        $product = $email->fetch();
 
-        $data = json_decode(file_get_contents("php://input"), true);
+        print_r($product);
 
-        $username  = trim($data['mailbox'] ?? '');
-        $domain    = trim($data['domain'] ?? '');
-        $password  = $data['password'] ?? '';
-        $productId = $data['id'] ?? '';
+        // $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
 
-        if (!$username || !$domain || !$password || !$productId) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'All fields are required'
-            ]);
-            return;
-        }
+        // $data = [
+        //     // WHM API 1
+        //     'api.version' => 1,
 
-        /*
-        * Get purchased product
-        */
-        $stmt = $this->pdo->prepare("
-            SELECT *
-            FROM products
-            WHERE user_id = ?
-            AND product_id = ?
-        ");
+        //     // Identify the customer's cPanel account
+        //     'cpanel_jsonapi_user' => strtolower($cpanelUsername),
+        //     'cpanel_jsonapi_apiversion' => 3,
+        //     'cpanel_jsonapi_module' => 'Email',
+        //     'cpanel_jsonapi_func' => 'add_pop',
 
-        $stmt->execute([
-            $this->userId,
-            $productId
-        ]);
+        //     // Mailbox details
+        //     'email' => $mailbox,
+        //     'domain' => $domain,
+        //     'password' => $mailboxPassword,
+        //     'quota' => $quota,
+        //     'send_welcome_email' => 0
+        // ];
 
-        $product = $stmt->fetch(PDO::FETCH_ASSOC);
+        // $ch = curl_init();
 
-        if (!$product) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Product not found'
-            ]);
-            return;
-        }
+        // curl_setopt_array($ch, [
+        //     CURLOPT_URL => $url,
+        //     CURLOPT_POST => true,
+        //     CURLOPT_POSTFIELDS => http_build_query($data),
+        //     CURLOPT_RETURNTRANSFER => true,
+        //     CURLOPT_HTTPHEADER => [
+        //         "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
+        //     ],
+        //     CURLOPT_SSL_VERIFYPEER => true,
+        //     CURLOPT_SSL_VERIFYHOST => 2,
+        //     CURLOPT_TIMEOUT => 30
+        // ]);
 
-        /*
-        * Determine mailbox limit
-        */
-        $allowedMailboxes = match ($product['product_name']) {
-            'Starter'      => 1,
-            'Professional' => 5,
-            'Premium'      => 10,
-            'Enterprise'   => 30,
-            default        => 0
-        };
+        // $response = curl_exec($ch);
 
-        if ($allowedMailboxes === 0) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Invalid email plan'
-            ]);
-            return;
-        }
+        // if (curl_errno($ch)) {
+        //     $error = curl_error($ch);
+        //     curl_close($ch);
 
-        /*
-        * Count existing mailboxes
-        */
-        $productMail = $this->pdo->prepare("
-            SELECT *
-            FROM iruap_professional_mails
-            WHERE product_id = ?
-            AND user_id = ?
-        ");
+        //     return [
+        //         'success' => false,
+        //         'message' => $error
+        //     ];
+        // }
 
-        $productMail->execute([
-            $productId,
-            $this->userId
-        ]);
+        // $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-        $mailboxCount = $productMail->rowCount();
+        // curl_close($ch);
 
-        if ($mailboxCount >= $allowedMailboxes) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Maximum mailbox limit reached'
-            ]);
-            return;
-        }
+        // $result = json_decode($response, true);
 
-        /*
-        * Create mailbox on Mailcow
-        */
-        try {
+        // if (!is_array($result)) {
+        //     return [
+        //         'success' => false,
+        //         'message' => 'Invalid response from WHM server'
+        //     ];
+        // }
 
-            $mailcowResult = $this->createMailCowMailBox(
-                $domain,
-                $username,
-                $password
-            );
+        // /*
+        // * Check WHM API response
+        // */
+        // if (
+        //     $httpCode !== 200 ||
+        //     (int) ($result['metadata']['result'] ?? 0) !== 1
+        // ) {
+        //     return [
+        //         'success' => false,
+        //         'message' => $result['metadata']['reason'] ??
+        //                     'WHM API request failed'
+        //     ];
+        // }
 
-            /*
-            * Check Mailcow response
-            */
-            if (!$mailcowResult['success']) {
-                echo json_encode([
-                    'status' => 'error',
-                    'message' => $mailcowResult['message']
-                ]);
-                return;
-            }
+        // /*
+        // * Check the underlying cPanel UAPI response
+        // */
+        // $uapiResult = $result['data']['result'] ?? null;
 
-            /*
-            * Save mailbox in your database
-            */
-            $emailId = uniqid("email_");
-            $password = password_hash($password, PASSWORD_BCRYPT);
+        // if (
+        //     !is_array($uapiResult) ||
+        //     (int) ($uapiResult['status'] ?? 0) !== 1
+        // ) {
+        //     return [
+        //         'success' => false,
+        //         'message' => $uapiResult['errors'][0] ??
+        //                     'Unable to create email account'
+        //     ];
+        // }
 
-            $insert = $this->pdo->prepare("
-                INSERT INTO iruap_professional_mails
-                (
-                    user_id,
-                    product_id,
-                    email_id,
-                    mailbox,
-                    domain,
-                    password
-                )
-                VALUES (?, ?, ?, ?,?,?)
-            ");
-
-            $insert->execute([
-                $this->userId,
-                $productId,
-                $emailId,
-                $username,
-                $domain,
-                $password
-            ]);
-
-            echo json_encode([
-                'status' => 'success',
-                'message' => 'Email account created successfully',
-                'email' => $username . '@' . $domain
-            ]);
-
-        } catch (Exception $e) {
-
-            echo json_encode([
-                'status' => 'error',
-                'message' => $e->getMessage()
-            ]);
-        }
+        // return [
+        //     'success' => true,
+        //     'message' => 'Email account created successfully',
+        //     'email' => $mailbox . '@' . $domain
+        // ];
     }
 
     public function FetchEmailAccount(){

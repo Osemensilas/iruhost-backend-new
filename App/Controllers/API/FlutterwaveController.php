@@ -1161,261 +1161,296 @@ class FlutterwaveController{
         ];
     }
 
+    
     private function regEmail($productName, $billing, $cartId, $domain, $amount){
-        $productId = uniqid('prod_');
-        $product = 'email';
-        $text = 'Manage';
+        $this->pdo->beginTransaction();
 
-        $url = "/manage-email?email=" . urlencode($domain) .
-            "&id=" . urlencode($productId);
+        try {
 
-        $expiryDate = date(
-            'Y-m-d H:i:s',
-            strtotime('+1 year')
-        );
+            $productId = uniqid('prod_');
+            $product = 'email';
+            $text = 'Manage';
+            $hostingName = '';
 
-        /*
-        * Determine mailbox limit
-        */
+            /*
+            * Determine email package
+            */
+            $packages = [
+                'Starter' => [
+                    'name' => 'basic_email',
+                    'limit' => 5
+                ],
+                'Professional' => [
+                    'name' => 'professional_email',
+                    'limit' => 15
+                ],
+                'Premium' => [
+                    'name' => 'premium_email',
+                    'limit' => 30
+                ],
+                'Enterprise' => [
+                    'name' => 'enterprise_email',
+                    'limit' => 100
+                ]
+            ];
 
-        if ($productName === "Starter") {
+            if (!isset($packages[$productName])) {
+                throw new Exception('Invalid email product');
+            }
 
-            $hostingName = "basic_email";
-            $allowedMailboxes = 1;
+            $hostingName = $packages[$productName]['name'];
+            $mailboxLimit = $packages[$productName]['limit'];
 
-        } elseif ($productName === "Professional") {
+            /*
+            * Calculate expiry date
+            * Currently following the annual billing pattern
+            */
+            $expiryDate = date(
+                'Y-m-d H:i:s',
+                strtotime('+1 year')
+            );
 
-            $hostingName = "professional_email";
-            $allowedMailboxes = 5;
+            /*
+            * Generate management URL
+            */
+            $url = "/manage-email?email=" . urlencode($domain) .
+                "&id=" . urlencode($productId);
 
-        } elseif ($productName === "Premium") {
+            /*
+            * Insert product record
+            */
+            $stmt = $this->pdo->prepare("
+                INSERT INTO products
+                (user_id, product_id, product, product_name, billing,
+                domain, url, text, expiry_date)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ");
 
-            $hostingName = "premium_email";
-            $allowedMailboxes = 10;
+            $result = $stmt->execute([
+                $this->userId,
+                $productId,
+                $product,
+                $hostingName,
+                $billing,
+                $domain,
+                $url,
+                $text,
+                $expiryDate
+            ]);
 
-        } elseif ($productName === "Enterprise") {
+            if (!$result) {
+                throw new Exception('Error inserting email product to database');
+            }
 
-            $hostingName = "enterprise_email";
-            $allowedMailboxes = 30;
+            /*
+            * Delete item from cart
+            */
+            $stmtDel = $this->pdo->prepare("
+                DELETE FROM cart
+                WHERE cart_id = ? AND user_id = ?
+            ");
 
-        } else {
+            $delete = $stmtDel->execute([
+                $cartId,
+                $this->userId
+            ]);
+
+            if (!$delete || $stmtDel->rowCount() !== 1) {
+                throw new Exception('Error deleting email from cart');
+            }
+
+            /*
+            * Get user information
+            */
+            $stmtUser = $this->pdo->prepare("
+                SELECT * FROM users WHERE user_id = ?
+            ");
+
+            $stmtUser->execute([$this->userId]);
+
+            $userRow = $stmtUser->fetch(PDO::FETCH_ASSOC);
+
+            if (!$userRow) {
+                throw new Exception('User not found');
+            }
+
+            $userEmail = $userRow['email'];
+            $clientName = $userRow['firstname'] . " " . $userRow['lastname'];
+
+            /*
+            * Generate unique cPanel username
+            * cPanel username must not exceed 16 characters
+            */
+            $baseUsername = strtolower(
+                preg_replace('/[^a-zA-Z0-9]/', '', explode('.', $domain)[0])
+            );
+
+            $baseUsername = substr($baseUsername, 0, 12);
+
+            if (empty($baseUsername)) {
+                $baseUsername = 'emailuser';
+            }
+
+            $username = $baseUsername;
+
+            $checkUsername = $this->pdo->prepare("
+                SELECT username FROM hosting WHERE username = ?
+                UNION
+                SELECT username FROM email WHERE username = ?
+            ");
+
+            $attempt = 0;
+
+            do {
+
+                if ($attempt > 0) {
+                    $username = substr($baseUsername, 0, 12) .
+                        random_int(100, 999);
+                }
+
+                $checkUsername->execute([$username, $username]);
+
+                $exists = $checkUsername->fetch(PDO::FETCH_ASSOC);
+
+                $attempt++;
+
+                if ($attempt > 100) {
+                    throw new Exception('Unable to generate unique cPanel username');
+                }
+
+            } while ($exists);
+
+            /*
+            * Generate secure cPanel password
+            */
+            $password = $this->generateSecurePassword();
+
+            /*
+            * Create full cPanel account through WHM API
+            */
+            $apiResponse = $this->createCpanelAccount(
+                $username,
+                $domain,
+                $password,
+                $hostingName,
+                $userEmail
+            );
+
+            if (empty($apiResponse['success'])) {
+                throw new Exception($apiResponse['message'] ?? 'Unable to create email hosting account');
+            }
+
+            /*
+            * Encrypt cPanel password for storage
+            */
+            $encryptedPassword = openssl_encrypt(
+                $password,
+                'AES-256-CBC',
+                $this->encryptionKey,
+                0,
+                $this->encryptionIV
+            );
+
+            if ($encryptedPassword === false) {
+                throw new Exception('Error encrypting cPanel password');
+            }
+
+            /*
+            * Update product URL
+            */
+            $productStmt = $this->pdo->prepare("
+                UPDATE products
+                SET url = ?
+                WHERE user_id = ? AND product_id = ?
+            ");
+
+            $productStmtResult = $productStmt->execute([
+                $url,
+                $this->userId,
+                $productId
+            ]);
+
+            if (!$productStmtResult) {
+                throw new Exception('Error updating email product URL');
+            }
+
+            /*
+            * Commit transaction
+            */
+            $this->pdo->commit();
+
+            /*
+            * Calculate referral bonus
+            */
+            $getReferralId = $this->pdo->prepare("
+                SELECT * FROM users WHERE user_id = ?
+            ");
+
+            $getReferralId->execute([$this->userId]);
+
+            if ($getReferralId->rowCount() < 1) {
+                return [
+                    'status' => 'error',
+                    'message' => 'User does not exist'
+                ];
+            }
+
+            $rows = $getReferralId->fetch(PDO::FETCH_ASSOC);
+
+            $referralCode = $rows['referred_by'];
+
+            $this->bonus = $amount * $this->referralPercentage;
+
+            if ($referralCode) {
+
+                $insertReferralHistory = $this->pdo->prepare("
+                    INSERT INTO referral_bonus
+                    (user_id, referral_id, product, package, amount, bonus)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                ");
+
+                $insertReferralHistory->execute([
+                    $this->userId,
+                    $referralCode,
+                    $productName,
+                    $domain,
+                    $amount,
+                    $this->bonus
+                ]);
+            }
+
+            return [
+                'status' => 'success',
+                'message' => 'Email hosting account created successfully',
+                'data' => [
+                    'username' => $apiResponse['username'],
+                    'domain' => $apiResponse['domain'],
+                    'url' => $url,
+                    'package' => $hostingName,
+                    'mailbox_limit' => $mailboxLimit
+                ],
+                'bonus' => $this->bonus
+            ];
+
+        } catch (Exception $e) {
+
+            /*
+            * Rollback database transaction
+            */
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            /*
+            * Log error for debugging
+            */
+            error_log("Email registration error: " . $e->getMessage());
 
             return [
                 'status' => 'error',
-                'message' => 'Invalid email product'
+                'message' => $e->getMessage()
             ];
         }
-
-
-        /*
-        * Create domain in Mailcow
-        */
-
-        $mailCowUrl = $this->mailCowUrl;
-        $apiKey = $this->mailcowApi;
-
-        // 5 GB per mailbox
-        $maxQuotaMb = 5120;
-
-        // Total domain quota
-        $totalQuotaMb = $allowedMailboxes * $maxQuotaMb;
-
-        $payload = [
-            'active' => '1',
-            'domain' => $domain,
-            'description' => 'IruHost - ' . $productName,
-
-            // Maximum number of mailboxes
-            'mailboxes' => (string) $allowedMailboxes,
-
-            // Maximum quota for one mailbox
-            'maxquota' => (string) $maxQuotaMb,
-
-            // Total quota for the domain
-            'quota' => (string) $totalQuotaMb,
-
-            // Default quota for new mailboxes
-            'defquota' => (string) $maxQuotaMb,
-
-            'aliases' => '400',
-            'restart_sogo' => '1',
-            'backupmx' => '0',
-            'relay_all_recipients' => '0',
-            'rl_frame' => 's',
-            'rl_value' => '10'
-        ];
-
-        $ch = curl_init(
-            rtrim($mailCowUrl, '/') . '/api/v1/add/domain'
-        );
-
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode($payload),
-
-            CURLOPT_HTTPHEADER => [
-                'Content-Type: application/json',
-                'Accept: application/json',
-                'X-API-Key: ' . $apiKey
-            ],
-
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 30
-        ]);
-
-        $response = curl_exec($ch);
-
-        /*
-        * cURL connection error
-        */
-
-        if ($response === false) {
-
-            $error = curl_error($ch);
-
-            curl_close($ch);
-
-            return [
-                'status' => 'error',
-                'message' => 'Mailcow connection failed: ' . $error
-            ];
-        }
-
-        $httpCode = curl_getinfo(
-            $ch,
-            CURLINFO_HTTP_CODE
-        );
-
-        curl_close($ch);
-
-        $mailcowResponse = json_decode(
-            $response,
-            true
-        );
-
-        /*
-        * Mailcow can return HTTP 200
-        * even when the operation failed.
-        */
-
-        $mailcowResult = $mailcowResponse[0] ?? null;
-
-        if (
-            !$mailcowResult ||
-            ($mailcowResult['type'] ?? '') !== 'success'
-        ) {
-
-            return [
-                'status' => 'error',
-                'message' => $mailcowResult['msg']
-                    ?? 'Failed to create domain in Mailcow',
-
-                'http_code' => $httpCode,
-
-                'mailcow_response' => $mailcowResponse
-            ];
-        }
-
-
-        /*
-        * Mailcow domain created successfully.
-        *
-        * Now save the product in your database.
-        */
-
-        $stmt = $this->pdo->prepare("
-            INSERT INTO `products`
-            (
-                `user_id`,
-                `product_id`,
-                `product`,
-                `product_name`,
-                `billing`,
-                `domain`,
-                `url`,
-                `text`,
-                `expiry_date`
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ");
-
-        $result = $stmt->execute([
-            $this->userId,
-            $productId,
-            $product,
-            $productName,
-            $billing,
-            $domain,
-            $url,
-            $text,
-            $expiryDate
-        ]);
-
-        if (!$result) {
-
-            return [
-                'status' => 'error',
-                'message' => 'Mailcow domain created but failed to save product'
-            ];
-        }
-
-
-        /*
-        * Delete cart
-        */
-
-        $stmt = $this->pdo->prepare("
-            DELETE FROM `cart`
-            WHERE cart_id = ?
-            AND user_id = ?
-        ");
-
-        $deleteCart = $stmt->execute([
-            $cartId,
-            $this->userId
-        ]);
-
-        if (!$deleteCart) {
-
-            return [
-                'status' => 'error',
-                'message' => 'Failed to delete from cart'
-            ];
-        }
-
-
-        /*
-        * Everything succeeded
-        */
-
-        $getReferralId = $this->pdo->prepare("SELECT * FROM users WHERE user_id = ?");
-        $getReferralId->execute([$this->userId]);
-
-        if ($getReferralId->rowCount() < 1){
-            return [
-                "status" => "error",
-                "message" => "User do not exist"
-            ];
-        }
-
-        $rows = $getReferralId->fetch(PDO::FETCH_ASSOC);
-
-        $referralCode = $rows['referred_by'];
-        $this->bonus = $amount * $this->referralPercentage;
-
-        if ($referralCode){
-            $insertReferralHistory = $this->pdo->prepare("INSERT INTO `referral_bonus`(`user_id`, `referral_id`, `product`, `package`, `amount`, `bonus`) VALUES (?,?,?,?,?,?)");
-            $insertReferralHistory->execute([$this->userId, $referralCode, $productName, $domain, $amount, $this->bonus]);
-        }
-
-        return [
-            'status' => 'success',
-            'message' => 'Email added to products',
-            'product_id' => $productId,
-            'domain' => $domain,
-            'mailboxes' => $allowedMailboxes,
-            'bonus' => $this->bonus
-        ];
     }
     
     private function regHosting($expiryDate, $productName, $billing, $cartId, $domain, $cText, $amount){
@@ -2480,6 +2515,229 @@ class FlutterwaveController{
             }
         } else {
             echo json_encode(['success' => false, 'message' => 'API request failed']);
+        }
+    }
+
+    public function createCpanelEmail( $cpanelUsername, $domain, $mailboxPassword, $mailbox, $quota = 1024) {
+        $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
+
+        $data = [
+            // WHM API 1
+            'api.version' => 1,
+
+            // Identify the customer's cPanel account
+            'cpanel_jsonapi_user' => strtolower($cpanelUsername),
+            'cpanel_jsonapi_apiversion' => 3,
+            'cpanel_jsonapi_module' => 'Email',
+            'cpanel_jsonapi_func' => 'add_pop',
+
+            // Mailbox details
+            'email' => $mailbox,
+            'domain' => $domain,
+            'password' => $mailboxPassword,
+            'quota' => $quota,
+            'send_welcome_email' => 0
+        ];
+
+        $ch = curl_init();
+
+        curl_setopt_array($ch, [
+            CURLOPT_URL => $url,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query($data),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => [
+                "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
+            ],
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_TIMEOUT => 30
+        ]);
+
+        $response = curl_exec($ch);
+
+        if (curl_errno($ch)) {
+            $error = curl_error($ch);
+            curl_close($ch);
+
+            return [
+                'success' => false,
+                'message' => $error
+            ];
+        }
+
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+        curl_close($ch);
+
+        $result = json_decode($response, true);
+
+        if (!is_array($result)) {
+            return [
+                'success' => false,
+                'message' => 'Invalid response from WHM server'
+            ];
+        }
+
+        /*
+        * Check WHM API response
+        */
+        if (
+            $httpCode !== 200 ||
+            (int) ($result['metadata']['result'] ?? 0) !== 1
+        ) {
+            return [
+                'success' => false,
+                'message' => $result['metadata']['reason'] ??
+                            'WHM API request failed'
+            ];
+        }
+
+        /*
+        * Check the underlying cPanel UAPI response
+        */
+        $uapiResult = $result['data']['result'] ?? null;
+
+        if (
+            !is_array($uapiResult) ||
+            (int) ($uapiResult['status'] ?? 0) !== 1
+        ) {
+            return [
+                'success' => false,
+                'message' => $uapiResult['errors'][0] ??
+                            'Unable to create email account'
+            ];
+        }
+
+        return [
+            'success' => true,
+            'message' => 'Email account created successfully',
+            'email' => $mailbox . '@' . $domain
+        ];
+    }
+
+    private function sendEmailHostingMessage($emailCreated, $mailboxPassword, $domainCreated, $userEmail, $clientName) {
+
+        try {
+
+            $mail = new PHPMailer(true);
+
+            $mail->isSMTP();
+            $mail->Host = $this->smtpHost;
+            $mail->SMTPAuth = true;
+            $mail->Username = $this->smtpUsername;
+            $mail->Password = $this->smtpPassword;
+            $mail->SMTPSecure = $this->smtpEncryption;
+            $mail->Port = $this->smtpPort;
+
+            $mail->setFrom('noreply@iruhost.com', 'IruHost Email Hosting');
+
+            $mail->addAddress($userEmail, $clientName);
+
+            $mail->isHTML(true);
+            $mail->Subject = 'Your Business Email Account is Ready';
+
+            $webmailUrl = "https://{$this->whmHostname}:2096";
+
+            $mail->Body = "
+            <div style='font-family: Arial, sans-serif; background-color: #f6f8fb; padding: 30px;'>
+                <div style='max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); padding: 30px;'>
+
+                    <h2 style='color: #1a1a1a; text-align: center; margin-bottom: 20px;'>
+                        Your Business Email is Ready
+                    </h2>
+
+                    <p style='color: #333;'>
+                        Dear <strong>{$clientName}</strong>,
+                    </p>
+
+                    <p style='color: #333; line-height: 1.6;'>
+                        Your business email account for
+                        <strong style='color:#0056b3;'>{$domainCreated}</strong>
+                        has been successfully created.
+                        You can now access your mailbox using the details below:
+                    </p>
+
+                    <table cellpadding='8' cellspacing='0' style='width:100%; border-collapse: collapse; margin: 20px 0;'>
+
+                        <tr style='background-color:#f0f4ff;'>
+                            <td style='width:35%; font-weight:bold; color:#333;'>
+                                Webmail URL:
+                            </td>
+                            <td>
+                                <a href='{$webmailUrl}' style='color:#007bff; text-decoration:none;'>
+                                    {$webmailUrl}
+                                </a>
+                            </td>
+                        </tr>
+
+                        <tr>
+                            <td style='font-weight:bold; color:#333;'>
+                                Email Address:
+                            </td>
+                            <td style='color:#555;'>
+                                {$emailCreated}
+                            </td>
+                        </tr>
+
+                        <tr style='background-color:#f0f4ff;'>
+                            <td style='font-weight:bold; color:#333;'>
+                                Password:
+                            </td>
+                            <td style='color:#555;'>
+                                {$mailboxPassword}
+                            </td>
+                        </tr>
+
+                    </table>
+
+                    <p style='color:#333; line-height:1.6;'>
+                        You can use these details to log in to Webmail and manage your business emails.
+                    </p>
+
+                    <p style='color:#333; line-height:1.6;'>
+                        <strong>Important:</strong> If your domain is registered with another provider,
+                        ensure that the required DNS records are configured to point your email service to IruHost.
+                    </p>
+
+                    <div style='text-align:center; margin-top:30px;'>
+                        <a href='{$webmailUrl}' style='display:inline-block; background-color:#007bff; color:#fff; text-decoration:none; padding:12px 25px; border-radius:6px; font-weight:bold;'>
+                            Access Your Webmail
+                        </a>
+                    </div>
+
+                    <p style='text-align:center; color:#777; font-size:13px; margin-top:30px;'>
+                        Thank you for choosing <strong>IruHost</strong>.<br>
+                        Need help? Contact us at
+                        <a href='mailto:contact@iruhost.com' style='color:#007bff;'>
+                            contact@iruhost.com
+                        </a>
+                    </p>
+
+                </div>
+            </div>
+            ";
+
+            $mail->AltBody = "Dear {$clientName},\n\n"
+                        . "Your business email account has been successfully created.\n\n"
+                        . "Email Address: {$emailCreated}\n"
+                        . "Password: {$mailboxPassword}\n"
+                        . "Webmail URL: {$webmailUrl}\n\n"
+                        . "If your domain is registered elsewhere, configure the required DNS records to point your email service to IruHost.\n\n"
+                        . "Thank you for choosing IruHost.\n"
+                        . "Need help? Contact us at contact@iruhost.com";
+
+            $mail->send();
+
+            error_log("Email hosting notification sent successfully to: {$userEmail}");
+
+            return true;
+
+        } catch (Exception $e) {
+
+            error_log("Email hosting notification failed: {$mail->ErrorInfo}");
+
+            return false;
         }
     }
 }
