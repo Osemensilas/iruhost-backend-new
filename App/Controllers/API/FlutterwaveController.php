@@ -1863,6 +1863,8 @@ class FlutterwaveController{
     }
 
     public function adminRegEmail(){
+        echo "Admin Email Registration";
+        
         $this->pdo->beginTransaction();
         
         try {
