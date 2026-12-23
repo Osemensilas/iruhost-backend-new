@@ -1863,8 +1863,7 @@ class FlutterwaveController{
     }
 
     public function adminRegEmail(){
-        echo "Admin Email Registration";
-        
+
         $this->pdo->beginTransaction();
         
         try {
@@ -1898,6 +1897,8 @@ class FlutterwaveController{
         if (!$apiResponse['success']) {
             throw new Exception($apiResponse['message']);
         }
+
+        echo "Cpanel account created successfully for $domain with username {$apiResponse['username']} and password $password\n";
 
         // Encrypt password for storage (if needed)
         $encryptedPassword = openssl_encrypt(
