@@ -1937,16 +1937,6 @@ class FlutterwaveController{
             throw new Exception('Error updating product url');
         }
         
-        $this->sendHostingMessage(
-            $apiResponse['username'],
-            $password,
-            $apiResponse['domain'],
-            $apiResponse['ip'],
-            $userEmail,
-            $clientName,
-            $whmCreated = false
-        );
-
         // Commit transaction
         $this->pdo->commit();
 
