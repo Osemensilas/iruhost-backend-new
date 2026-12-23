@@ -67,10 +67,6 @@ class MailCowController
         $email->execute([$this->userId, $productId]);
         $product = $email->fetch();
 
-        $hosting = $this->pdo->prepare("SELECT * FROM hosting WHERE user_id = ? AND product_id = ?");
-        $hosting->execute([$this->userId, $productId]);
-        $hostingDetails = $hosting->fetch();
-
         if ($product['product'] !== 'email') {
             echo json_encode([
                 'status' => 'error',
@@ -78,6 +74,20 @@ class MailCowController
             ]);
             return;
         }
+
+        $hosting = $this->pdo->prepare("SELECT * FROM hosting WHERE user_id = ? AND product_id = ?");
+        $hosting->execute([$this->userId, $productId]);
+        $hostingDetails = $hosting->fetch();
+
+        if (!$hostingDetails) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Product not found or does not belong to the user'
+            ]);
+            return;
+        }
+
+        print_r($hostingDetails);
 
         $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
 
