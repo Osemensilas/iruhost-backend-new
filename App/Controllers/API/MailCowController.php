@@ -311,163 +311,165 @@ class MailCowController
         $mailbox = $data['mailbox'] ?? '';
         $productId = $data['productId'] ?? '';
 
-        if (empty($mailbox) || empty($productId)) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Mailbox and product ID are required'
-            ]);
-            return;
-        }
+        print_r($data);
 
-        $getMail = $this->pdo->prepare("SELECT * FROM hosting WHERE user_id = ? AND product_id = ?");
-        $getMail->execute([$this->userId, $productId]);
-        $mail = $getMail->fetch();
+        // if (empty($mailbox) || empty($productId)) {
+        //     echo json_encode([
+        //         'status' => 'error',
+        //         'message' => 'Mailbox and product ID are required'
+        //     ]);
+        //     return;
+        // }
 
-        if (!$mail ) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Email account not found'
-            ]);
-            return;
-        }
+        // $getMail = $this->pdo->prepare("SELECT * FROM hosting WHERE user_id = ? AND product_id = ?");
+        // $getMail->execute([$this->userId, $productId]);
+        // $mail = $getMail->fetch();
 
-        $checkProduct = $this->pdo->prepare("SELECT product FROM products WHERE user_id = ? AND product_id = ?");
-        $checkProduct->execute([$this->userId, $productId]);
-        $product = $checkProduct->fetch();
+        // if (!$mail ) {
+        //     echo json_encode([
+        //         'status' => 'error',
+        //         'message' => 'Email account not found'
+        //     ]);
+        //     return;
+        // }
 
-        if (!$product || $product['product'] !== 'email') {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Invalid email product'
-            ]);
-            return;
-        }
+        // $checkProduct = $this->pdo->prepare("SELECT product FROM products WHERE user_id = ? AND product_id = ?");
+        // $checkProduct->execute([$this->userId, $productId]);
+        // $product = $checkProduct->fetch();
 
-        $domain = $mail['domain'];
-        $username = $mail['username'];
+        // if (!$product || $product['product'] !== 'email') {
+        //     echo json_encode([
+        //         'status' => 'error',
+        //         'message' => 'Invalid email product'
+        //     ]);
+        //     return;
+        // }
 
-        $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
+        // $domain = $mail['domain'];
+        // $username = $mail['username'];
 
-        $data = [
-            'api.version' => 1,
+        // $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
 
-            'cpanel_jsonapi_user' => strtolower($username),
-            'cpanel_jsonapi_apiversion' => 3,
-            'cpanel_jsonapi_module' => 'Email',
-            'cpanel_jsonapi_func' => 'delete_pop',
+        // $data = [
+        //     'api.version' => 1,
 
-            'email' => $mailbox,
-            'domain' => $domain
-        ];
+        //     'cpanel_jsonapi_user' => strtolower($username),
+        //     'cpanel_jsonapi_apiversion' => 3,
+        //     'cpanel_jsonapi_module' => 'Email',
+        //     'cpanel_jsonapi_func' => 'delete_pop',
 
-        $ch = curl_init();
+        //     'email' => $mailbox,
+        //     'domain' => $domain
+        // ];
 
-        curl_setopt_array($ch, [
-            CURLOPT_URL => $url,
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => http_build_query($data),
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER => [
-                "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
-            ],
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_TIMEOUT => 30
-        ]);
+        // $ch = curl_init();
 
-        $response = curl_exec($ch);
+        // curl_setopt_array($ch, [
+        //     CURLOPT_URL => $url,
+        //     CURLOPT_POST => true,
+        //     CURLOPT_POSTFIELDS => http_build_query($data),
+        //     CURLOPT_RETURNTRANSFER => true,
+        //     CURLOPT_HTTPHEADER => [
+        //         "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
+        //     ],
+        //     CURLOPT_SSL_VERIFYPEER => true,
+        //     CURLOPT_SSL_VERIFYHOST => 2,
+        //     CURLOPT_TIMEOUT => 30
+        // ]);
 
-        if (curl_errno($ch)) {
-            $error = curl_error($ch);
-            curl_close($ch);
+        // $response = curl_exec($ch);
 
-            echo json_encode([
-                'status' => 'error',
-                'message' => $error
-            ]);
-            return;
-        }
+        // if (curl_errno($ch)) {
+        //     $error = curl_error($ch);
+        //     curl_close($ch);
 
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        //     echo json_encode([
+        //         'status' => 'error',
+        //         'message' => $error
+        //     ]);
+        //     return;
+        // }
 
-        curl_close($ch);
+        // $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-        $result = json_decode($response, true);
+        // curl_close($ch);
 
-        if (!is_array($result)) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Invalid response from WHM server'
-            ]);
-            return;
-        }
+        // $result = json_decode($response, true);
 
-        if ($httpCode !== 200) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'WHM HTTP request failed',
-                'http_code' => $httpCode
-            ]);
-            return;
-        }
+        // if (!is_array($result)) {
+        //     echo json_encode([
+        //         'status' => 'error',
+        //         'message' => 'Invalid response from WHM server'
+        //     ]);
+        //     return;
+        // }
 
-        $uapiResult = $result['result'] ?? null;
+        // if ($httpCode !== 200) {
+        //     echo json_encode([
+        //         'status' => 'error',
+        //         'message' => 'WHM HTTP request failed',
+        //         'http_code' => $httpCode
+        //     ]);
+        //     return;
+        // }
 
-        if (
-            !is_array($uapiResult) ||
-            (int) ($uapiResult['status'] ?? 0) !== 1
-        ) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => $uapiResult['errors'][0] ??
-                            'Unable to delete email account'
-            ]);
-            return;
-        }
+        // $uapiResult = $result['result'] ?? null;
 
-        $getMailDatabase = $this->pdo->prepare("
-            SELECT * FROM iruap_professional_mails
-            WHERE user_id = ? AND product_id = ? AND mailbox = ?
-        ");
+        // if (
+        //     !is_array($uapiResult) ||
+        //     (int) ($uapiResult['status'] ?? 0) !== 1
+        // ) {
+        //     echo json_encode([
+        //         'status' => 'error',
+        //         'message' => $uapiResult['errors'][0] ??
+        //                     'Unable to delete email account'
+        //     ]);
+        //     return;
+        // }
 
-        $getMailDatabase->execute([
-            $this->userId,
-            $productId,
-            $mailbox
-        ]);
+        // $getMailDatabase = $this->pdo->prepare("
+        //     SELECT * FROM iruap_professional_mails
+        //     WHERE user_id = ? AND product_id = ? AND mailbox = ?
+        // ");
 
-        if (!$getMailDatabase->fetch()) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Email account not found in database'
-            ]);
-            return;
-        }
+        // $getMailDatabase->execute([
+        //     $this->userId,
+        //     $productId,
+        //     $mailbox
+        // ]);
 
-        $deleteMailDatabase = $this->pdo->prepare("
-            DELETE FROM iruap_professional_mails
-            WHERE user_id = ? AND product_id = ? AND mailbox = ?
-        ");
+        // if (!$getMailDatabase->fetch()) {
+        //     echo json_encode([
+        //         'status' => 'error',
+        //         'message' => 'Email account not found in database'
+        //     ]);
+        //     return;
+        // }
 
-        $deleteMailDatabase->execute([
-            $this->userId,
-            $productId,
-            $mailbox
-        ]);
+        // $deleteMailDatabase = $this->pdo->prepare("
+        //     DELETE FROM iruap_professional_mails
+        //     WHERE user_id = ? AND product_id = ? AND mailbox = ?
+        // ");
 
-        if ($deleteMailDatabase->rowCount() < 1) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Failed to delete email account from database'
-            ]);
-            return;
-        }
+        // $deleteMailDatabase->execute([
+        //     $this->userId,
+        //     $productId,
+        //     $mailbox
+        // ]);
 
-        echo json_encode([
-            'status' => 'success',
-            'message' => 'Email account deleted successfully',
-            'email' => $mailbox . '@' . $domain
-        ]);
+        // if ($deleteMailDatabase->rowCount() < 1) {
+        //     echo json_encode([
+        //         'status' => 'error',
+        //         'message' => 'Failed to delete email account from database'
+        //     ]);
+        //     return;
+        // }
+
+        // echo json_encode([
+        //     'status' => 'success',
+        //     'message' => 'Email account deleted successfully',
+        //     'email' => $mailbox . '@' . $domain
+        // ]);
     }
     
     private function getMailboxesByDomain(string $domain, string $username): array
