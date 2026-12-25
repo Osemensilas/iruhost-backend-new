@@ -246,9 +246,9 @@ public function CreateEmailAccount() {
 
         $mailboxes = $this->getMailboxesByDomain($domain, $username);
 
-        echo json_encode($mailboxes);
+        $theMail = [];
 
-        // $theMail = [];
+        echo json_encode($mailboxes);
 
         // foreach ($mailboxes as $mailbox) {
         //     $theMail[] = $mailbox['username'];
@@ -508,16 +508,13 @@ public function CreateEmailAccount() {
         */
         $mailboxes = $uapiResult['data'] ?? [];
 
-        /*
-        * Filter by domain
-        */
-        $mailboxes = array_filter($mailboxes, function ($mailbox) use ($domain) {
-            return strtolower($mailbox['domain'] ?? '') === strtolower($domain);
-        });
-
         return [
             'status' => 'success',
-            'mailboxes' => array_values($mailboxes)
+            'mailboxes' => $mailboxes,
+            'debug' => [
+                'requested_domain' => $domain,
+                'raw_data' => $uapiResult['data'] ?? null
+            ]
         ];
     }
 
