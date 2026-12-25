@@ -425,6 +425,17 @@ class MailCowController
             return;
         }
 
+        $deleteMailDatabase = $this->pdo->prepare("DELETE FROM `iruap_professional_mails` WHERE user_id = ? AND product_id = ? AND mailbox = ?");
+        $deleteMailDatabase->execute([$this->userId, $productId, $mailbox]);
+
+        if ($deleteMailDatabase->rowCount() === 0) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Failed to delete email account from database'
+            ]);
+            return;
+        }
+
         echo json_encode([
             'status' => 'success',
             'message' => 'Email account deleted successfully',
