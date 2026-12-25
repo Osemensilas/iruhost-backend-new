@@ -53,7 +53,8 @@ class MailCowController
         $this->whmHostname = $_ENV['WHM_HOST'] ?? null;
     }
 
-    public function CreateEmailAccount() {
+    
+public function CreateEmailAccount() {
 
         $data = json_decode(file_get_contents("php://input"), true);
 
@@ -152,42 +153,28 @@ class MailCowController
         }
 
         /*
-        * Check WHM API response
+        * Check HTTP response
         */
-        if (
-        $httpCode !== 200 ||
-            (int) ($result['metadata']['result'] ?? 0) !== 1
-        ) {
-
-            error_log("WHM EMAIL CREATION DEBUG");
-            error_log("HTTP CODE: " . $httpCode);
-            error_log("WHM RESPONSE: " . $response);
-            error_log("WHM METADATA: " . json_encode($result['metadata'] ?? null));
-
+        if ($httpCode !== 200) {
             echo json_encode([
-                'status' => "error",
-                'message' => $result['metadata']['reason'] ?? 'WHM API request failed',
-                'debug' => [
-                    'http_code' => $httpCode,
-                    'metadata' => $result['metadata'] ?? null,
-                    'response' => $response
-                ]
+                'status' => 'error',
+                'message' => 'WHM HTTP request failed',
+                'http_code' => $httpCode
             ]);
-
             return;
         }
 
         /*
-        * Check the underlying cPanel UAPI response
+        * Check the cPanel UAPI response
         */
-        $uapiResult = $result['data']['result'] ?? null;
+        $uapiResult = $result['result'] ?? null;
 
         if (
             !is_array($uapiResult) ||
             (int) ($uapiResult['status'] ?? 0) !== 1
         ) {
             echo json_encode([
-                'status' => "error",
+                'status' => 'error',
                 'message' => $uapiResult['errors'][0] ??
                             'Unable to create email account'
             ]);
@@ -200,6 +187,7 @@ class MailCowController
             'email' => $mailbox . '@' . $domain
         ]);
     }
+
 
     public function FetchEmailAccount(){
         if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
