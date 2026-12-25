@@ -246,12 +246,15 @@ class CartController {
             }
         }
 
+        $vat = $totalPrice * 0.075;
+
         if (isset($_SESSION['user'])){
             echo json_encode([
                 'success' => true,
                 'user' => $_SESSION['user'],
                 'pbk' => $this->publicKey,
                 'totalPrice' => $totalPrice,
+                'totalPriceWithVat' => $totalPrice + $vat,
                 'ref' => $ref
             ]);
         }else{
