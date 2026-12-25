@@ -323,9 +323,14 @@ class MailCowController
             return;
         }
 
+        $domain = $mail['domain'];
+        $username = $mail['username'];
+
         echo json_encode([
             'status' => 'success',
-            'data' => $mail,
+            'username' => $mail['username'],
+            'mailbox' => $mailbox,
+            'domain' => $mail['domain'],
             'message' => 'Email account deleted successfully'
         ]);
     }
