@@ -87,7 +87,9 @@ class MailCowController
             return;
         }
 
-        print_r($hostingDetails);
+        $username = $hostingDetails['username']; 
+
+        print_r($hostingDetails['username']);
 
         $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
 
