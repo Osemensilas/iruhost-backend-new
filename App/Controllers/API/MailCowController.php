@@ -249,19 +249,14 @@ public function CreateEmailAccount() {
         $theMail = [];
 
         foreach ($mailboxes['mailboxes'] as $mailbox) {
-            echo json_encode([
-                'status' => 'success',
-                'mailbox' => $mailbox["email"],
-                'message' => "emails retrieved successfully"
-            ]);
-            //$theMail[] = $mailbox['username'];
+            $theMail[] = $mailbox["email"];
         }
 
-        // echo json_encode([
-        //     'status' => 'success',
-        //     'mails' => $theMail,
-        //     'message' => "emails retrieved successfully"
-        // ]);
+        echo json_encode([
+            'status' => 'success',
+            'mails' => $theMail,
+            'message' => "emails retrieved successfully"
+        ]);
     }
 
     public function DeleteEmailAccount()
