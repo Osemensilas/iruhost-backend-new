@@ -89,8 +89,6 @@ class MailCowController
 
         $username = $hostingDetails['username']; 
 
-        print_r($hostingDetails['username']);
-
         $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
 
         $data = [
@@ -98,7 +96,7 @@ class MailCowController
             'api.version' => 1,
 
             // Identify the customer's cPanel account
-            'cpanel_jsonapi_user' => strtolower($hostingDetails['username']),
+            'cpanel_jsonapi_user' => strtolower($username),
             'cpanel_jsonapi_apiversion' => 3,
             'cpanel_jsonapi_module' => 'Email',
             'cpanel_jsonapi_func' => 'add_pop',
