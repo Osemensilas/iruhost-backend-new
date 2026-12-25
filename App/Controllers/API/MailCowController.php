@@ -431,4 +431,152 @@ class MailCowController
             'email' => $mailbox . '@' . $domain
         ]);
     }
+    
+    private function getMailboxesByDomain(string $domain, string $username): array
+    {
+        $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
+        
+        $data = [
+            'api.version' => 1,
+
+            'cpanel_jsonapi_user' => strtolower($username),
+            'cpanel_jsonapi_apiversion' => 3,
+            'cpanel_jsonapi_module' => 'Email',
+            'cpanel_jsonapi_func' => 'list_pops'
+        ];
+
+        $ch = curl_init();
+
+        curl_setopt_array($ch, [
+            CURLOPT_URL => $url,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query($data),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => [
+                "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
+            ],
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_TIMEOUT => 30
+        ]);
+
+        $response = curl_exec($ch);
+
+        if (curl_errno($ch)) {
+            $error = curl_error($ch);
+            curl_close($ch);
+
+            return [
+                'status' => 'error',
+                'message' => $error
+            ];
+        }
+
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+        curl_close($ch);
+
+        $result = json_decode($response, true);
+
+        if (!is_array($result)) {
+            return [
+                'status' => 'error',
+                'message' => 'Invalid response from WHM server'
+            ];
+        }
+
+        /*
+        * Check HTTP response
+        */
+        if ($httpCode !== 200) {
+            return [
+                'status' => 'error',
+                'message' => 'WHM HTTP request failed',
+                'http_code' => $httpCode
+            ];
+        }
+
+        /*
+        * Check cPanel UAPI response
+        */
+        $uapiResult = $result['result'] ?? null;
+
+        if (
+            !is_array($uapiResult) ||
+            (int) ($uapiResult['status'] ?? 0) !== 1
+        ) {
+            return [
+                'status' => 'error',
+                'message' => $uapiResult['errors'][0] ?? 
+                            'Unable to retrieve email accounts'
+            ];
+        }
+
+        /*
+        * Get email accounts
+        */
+        $mailboxes = $uapiResult['data'] ?? [];
+
+        return [
+            'status' => 'success',
+            'mailboxes' => $mailboxes,
+            'debug' => [
+                'requested_domain' => $domain,
+                'raw_data' => $uapiResult['data'] ?? null
+            ]
+        ];
+    }
+
+
+    private function deleteMailCowMailbox(string $mailbox): array
+    {
+        $mailCowUrl = $this->mailCowUrl;
+        $apiKey = $this->mailcowApi;
+
+        $payload = [
+            'items' => [
+                $mailbox
+            ]
+        ];
+
+        $ch = curl_init(
+            rtrim($mailCowUrl, '/') . '/api/v1/delete/mailbox'
+        );
+
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($payload),
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: application/json',
+                'Accept: application/json',
+                'X-API-Key: ' . $apiKey
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 30
+        ]);
+
+        $response = curl_exec($ch);
+
+        if ($response === false) {
+            $error = curl_error($ch);
+            curl_close($ch);
+
+            return [
+                'success' => false,
+                'message' => $error
+            ];
+        }
+
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+        curl_close($ch);
+
+        $result = json_decode($response, true);
+
+        return [
+            'success' => true,
+            'http_code' => $httpCode,
+            'response' => $result
+        ];
+    }
 }
