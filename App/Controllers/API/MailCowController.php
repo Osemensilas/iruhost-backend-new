@@ -155,27 +155,27 @@ class MailCowController
         * Check WHM API response
         */
         if (
-    $httpCode !== 200 ||
-        (int) ($result['metadata']['result'] ?? 0) !== 1
-    ) {
+        $httpCode !== 200 ||
+            (int) ($result['metadata']['result'] ?? 0) !== 1
+        ) {
 
-        error_log("WHM EMAIL CREATION DEBUG");
-        error_log("HTTP CODE: " . $httpCode);
-        error_log("WHM RESPONSE: " . $response);
-        error_log("WHM METADATA: " . json_encode($result['metadata'] ?? null));
+            error_log("WHM EMAIL CREATION DEBUG");
+            error_log("HTTP CODE: " . $httpCode);
+            error_log("WHM RESPONSE: " . $response);
+            error_log("WHM METADATA: " . json_encode($result['metadata'] ?? null));
 
-        echo json_encode([
-            'status' => "error",
-            'message' => $result['metadata']['reason'] ?? 'WHM API request failed',
-            'debug' => [
-                'http_code' => $httpCode,
-                'metadata' => $result['metadata'] ?? null,
-                'response' => $response
-            ]
-        ]);
+            echo json_encode([
+                'status' => "error",
+                'message' => $result['metadata']['reason'] ?? 'WHM API request failed',
+                'debug' => [
+                    'http_code' => $httpCode,
+                    'metadata' => $result['metadata'] ?? null,
+                    'response' => $response
+                ]
+            ]);
 
-        return;
-    }
+            return;
+        }
 
         /*
         * Check the underlying cPanel UAPI response
