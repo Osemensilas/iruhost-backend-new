@@ -87,13 +87,17 @@ public function CreateEmailAccount() {
                 'message' => 'You have reached the maximum number of email accounts for this product.'
             ]);
             return;
-        } elseif ($product['product_name'] === "email_professional" && count($data) >= 5) {
+        } 
+        
+        if ($product['product_name'] === "email_professional" && count($data) >= 5) {
             echo json_encode([
                 'status' => 'error',
                 'message' => 'You have reached the maximum number of email accounts for this product.'
             ]);
             return;
-        }elseif ($product['product_name'] === "email_premium" && count($data) >= 10) {
+        }
+        
+        if ($product['product_name'] === "email_premium" && count($data) >= 10) {
             echo json_encode([
                 'status' => 'error',
                 'message' => 'You have reached the maximum number of email accounts for this product.'
