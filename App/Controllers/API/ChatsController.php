@@ -194,4 +194,35 @@ class ChatsController{
             
         }
     }
+
+    public function getSupportMessages(){
+        if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+            echo json_encode(['status' => 'error', 'message' => 'Invalid request method']);
+            return;
+        }
+
+        $ticketId = $_GET['ticket_id'] ?? null;
+
+        $stmtTickets = $this->pdo->prepare("SELECT * FROM `support_chats` WHERE ticket_id = ?");
+        $result = $stmtTickets->execute([$ticketId]);
+
+        if (!$result){
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'no message found'
+            ]);
+            return;
+        }
+
+        $rows = [];
+
+        if ($stmtTickets->rowCount() > 0){
+            $rows = $stmtTickets->fetchAll(PDO::FETCH_ASSOC);
+
+            echo json_encode([
+                'status' => 'success',
+                'message' => $rows
+            ]);
+        }
+    }
 }
