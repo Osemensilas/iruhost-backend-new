@@ -251,7 +251,7 @@ public function CreateEmailAccount() {
         foreach ($mailboxes['mailboxes'] as $mailbox) {
             echo json_encode([
                 'status' => 'success',
-                'mailbox' => $mailbox['mailbox'],
+                'mailbox' => $mailbox,
                 'message' => "emails retrieved successfully"
             ]);
             //$theMail[] = $mailbox['username'];
