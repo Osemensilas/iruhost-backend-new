@@ -311,7 +311,7 @@ class MailCowController
         $mailbox = $data['mailbox'] ?? '';
         $productId = $data['productId'] ?? '';
 
-        $getMail = $this->pdo->prepare("SELECT * FROM iruap_professional_mails WHERE user_id = ? AND product_id = ?");
+        $getMail = $this->pdo->prepare("SELECT * FROM hosting WHERE user_id = ? AND product_id = ?");
         $getMail->execute([$this->userId, $productId]);
         $mail = $getMail->fetch();
 
