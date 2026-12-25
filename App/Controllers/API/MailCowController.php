@@ -130,10 +130,11 @@ class MailCowController
             $error = curl_error($ch);
             curl_close($ch);
 
-            return [
+            echo json_encode([
                 'success' => false,
                 'message' => $error
-            ];
+            ]);
+            return;
         }
 
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -143,10 +144,11 @@ class MailCowController
         $result = json_decode($response, true);
 
         if (!is_array($result)) {
-            return [
+            echo json_encode([
                 'success' => false,
                 'message' => 'Invalid response from WHM server'
-            ];
+            ]);
+            return;
         }
 
         /*
@@ -156,11 +158,12 @@ class MailCowController
             $httpCode !== 200 ||
             (int) ($result['metadata']['result'] ?? 0) !== 1
         ) {
-            return [
+            echo json_encode([
                 'success' => false,
                 'message' => $result['metadata']['reason'] ??
                             'WHM API request failed'
-            ];
+            ]);
+            return;
         }
 
         /*
@@ -172,18 +175,19 @@ class MailCowController
             !is_array($uapiResult) ||
             (int) ($uapiResult['status'] ?? 0) !== 1
         ) {
-            return [
+            echo json_encode([
                 'success' => false,
                 'message' => $uapiResult['errors'][0] ??
                             'Unable to create email account'
-            ];
+            ]);
+            return;
         }
 
-        return [
+        echo json_encode([
             'success' => true,
             'message' => 'Email account created successfully',
             'email' => $mailbox . '@' . $domain
-        ];
+        ]);
     }
 
     public function FetchEmailAccount(){
