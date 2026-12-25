@@ -246,7 +246,7 @@ class CartController {
             }
         }
 
-        $vat = $totalPrice * 0.075;
+        $vat = round($totalPrice * 0.075, 2);
 
         if (isset($_SESSION['user'])){
             echo json_encode([
