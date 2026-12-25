@@ -425,10 +425,18 @@ class MailCowController
             return;
         }
 
-        $getMailDatabase = $this->pdo->prepare("SELECT * FROM `iruap_professional_mails` WHERE user_id = ? AND product_id = ?");
-        $getMailDatabase->execute([$this->userId, $productId]);
+        $getMailDatabase = $this->pdo->prepare("
+            SELECT * FROM iruap_professional_mails
+            WHERE user_id = ? AND product_id = ? AND mailbox = ?
+        ");
 
-        if ($getMailDatabase->rowCount() < 1) {
+        $getMailDatabase->execute([
+            $this->userId,
+            $productId,
+            $mailbox
+        ]);
+
+        if (!$getMailDatabase->fetch()) {
             echo json_encode([
                 'status' => 'error',
                 'message' => 'Email account not found in database'
@@ -436,10 +444,18 @@ class MailCowController
             return;
         }
 
-        $deleteMailDatabase = $this->pdo->prepare("DELETE FROM `iruap_professional_mails` WHERE product_id = ? AND mailbox = ?");
-        $deleteMailDatabase->execute([$productId, $mailbox]);
+        $deleteMailDatabase = $this->pdo->prepare("
+            DELETE FROM iruap_professional_mails
+            WHERE user_id = ? AND product_id = ? AND mailbox = ?
+        ");
 
-        if (!$deleteMailDatabase) {
+        $deleteMailDatabase->execute([
+            $this->userId,
+            $productId,
+            $mailbox
+        ]);
+
+        if ($deleteMailDatabase->rowCount() < 1) {
             echo json_encode([
                 'status' => 'error',
                 'message' => 'Failed to delete email account from database'
