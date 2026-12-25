@@ -248,17 +248,15 @@ public function CreateEmailAccount() {
 
         $theMail = [];
 
-        echo json_encode($mailboxes);
+        foreach ($mailboxes as $mailbox) {
+            $theMail[] = $mailbox['username'];
+        }
 
-        // foreach ($mailboxes as $mailbox) {
-        //     $theMail[] = $mailbox['username'];
-        // }
-
-        // echo json_encode([
-        //     'status' => 'success',
-        //     'mails' => $theMail,
-        //     'message' => "emails retrieved successfully"
-        // ]);
+        echo json_encode([
+            'status' => 'success',
+            'mails' => $theMail,
+            'message' => "emails retrieved successfully"
+        ]);
     }
 
     public function DeleteEmailAccount()
