@@ -425,10 +425,21 @@ class MailCowController
             return;
         }
 
-        $deleteMailDatabase = $this->pdo->prepare("DELETE FROM `iruap_professional_mails` WHERE user_id = ? AND product_id = ? AND mailbox = ?");
-        $deleteMailDatabase->execute([$this->userId, $productId, $mailbox]);
+        $getMailDatabase = $this->pdo->prepare("SELECT * FROM `iruap_professional_mails` WHERE user_id = ? AND product_id = ?");
+        $getMailDatabase->execute([$this->userId, $productId]);
 
-        if ($deleteMailDatabase->rowCount() === 0) {
+        if ($getMailDatabase->rowCount() < 1) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Email account not found in database'
+            ]);
+            return;
+        }
+
+        $deleteMailDatabase = $this->pdo->prepare("DELETE FROM `iruap_professional_mails` WHERE product_id = ? AND mailbox = ?");
+        $deleteMailDatabase->execute([$productId, $mailbox]);
+
+        if (!$deleteMailDatabase) {
             echo json_encode([
                 'status' => 'error',
                 'message' => 'Failed to delete email account from database'
