@@ -131,7 +131,7 @@ class MailCowController
             curl_close($ch);
 
             echo json_encode([
-                'success' => false,
+                'status' => "error",
                 'message' => $error
             ]);
             return;
@@ -145,7 +145,7 @@ class MailCowController
 
         if (!is_array($result)) {
             echo json_encode([
-                'success' => false,
+                'status' => "error",
                 'message' => 'Invalid response from WHM server'
             ]);
             return;
@@ -165,7 +165,7 @@ class MailCowController
         error_log("WHM METADATA: " . json_encode($result['metadata'] ?? null));
 
         echo json_encode([
-            'success' => false,
+            'status' => "error",
             'message' => $result['metadata']['reason'] ?? 'WHM API request failed',
             'debug' => [
                 'http_code' => $httpCode,
@@ -187,7 +187,7 @@ class MailCowController
             (int) ($uapiResult['status'] ?? 0) !== 1
         ) {
             echo json_encode([
-                'success' => false,
+                'status' => "error",
                 'message' => $uapiResult['errors'][0] ??
                             'Unable to create email account'
             ]);
@@ -195,7 +195,7 @@ class MailCowController
         }
 
         echo json_encode([
-            'success' => true,
+            'status' => "success",
             'message' => 'Email account created successfully',
             'email' => $mailbox . '@' . $domain
         ]);
