@@ -54,7 +54,7 @@ class MailCowController
     }
 
     
-public function CreateEmailAccount() {
+    public function CreateEmailAccount() {
 
         $data = json_decode(file_get_contents("php://input"), true);
 
@@ -309,71 +309,24 @@ public function CreateEmailAccount() {
         $data = json_decode(file_get_contents("php://input"), true);
 
         $mailbox = $data['mailbox'] ?? '';
+        $productId = $data['productId'] ?? '';
 
-        if (!$mailbox || !filter_var($mailbox, FILTER_VALIDATE_EMAIL)) {
+        $getMail = $this->pdo->prepare("SELECT * FROM iruap_professional_mails WHERE user_id = ? AND product_id = ? AND mailbox = ?");
+        $getMail->execute([$this->userId, $productId, $mailbox]);
+        $mail = $getMail->fetch();
+
+        if (!$mail) {
             echo json_encode([
                 'status' => 'error',
-                'message' => 'Invalid mailbox'
-            ]);
-            return;
-        }
-
-        // Delete mailbox from Mailcow
-        $mailcowResult = $this->deleteMailCowMailbox($mailbox);
-
-        if (!$mailcowResult['success']) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Failed to connect to Mailcow',
-                'details' => $mailcowResult['message']
-            ]);
-            return;
-        }
-
-        // Check Mailcow response
-        $mailcowResponse = $mailcowResult['response'];
-
-        $mailcowItem = $mailcowResponse[0] ?? null;
-
-        if (
-            !$mailcowItem ||
-            ($mailcowItem['type'] ?? '') !== 'success'
-        ) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => $mailcowItem['msg']
-                    ?? 'Failed to delete mailbox from Mailcow',
-                'http_code' => $mailcowResult['http_code'],
-                'mailcow_response' => $mailcowResponse
-            ]);
-            return;
-        }
-
-        // Mailcow deletion succeeded.
-        // Now delete the mailbox from your database.
-
-        $stmt = $this->pdo->prepare("
-            DELETE FROM `iruap_professional_mails`
-            WHERE `email` = ?
-            AND `user_id` = ?
-        ");
-
-        $result = $stmt->execute([
-            $mailbox,
-            $this->userId
-        ]);
-
-        if (!$result) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Mailbox deleted from Mailcow but failed to delete from database'
+                'message' => 'Email account not found'
             ]);
             return;
         }
 
         echo json_encode([
             'status' => 'success',
-            'message' => 'Mailbox deleted successfully'
+            'data' => $mail,
+            'message' => 'Email account deleted successfully'
         ]);
     }
 
