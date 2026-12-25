@@ -101,134 +101,129 @@ public function CreateEmailAccount() {
             return;
         }
 
-        echo json_encode([
-            'status' => 'success',
-            'message' => 'Email account creation logic is currently disabled.'
+        $hosting = $this->pdo->prepare("SELECT * FROM hosting WHERE user_id = ? AND product_id = ?");
+        $hosting->execute([$this->userId, $productId]);
+        $hostingDetails = $hosting->fetch();
+
+        if (!$hostingDetails) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Product not found or does not belong to the user'
+            ]);
+            return;
+        }
+
+        $username = $hostingDetails['username']; 
+
+        $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
+
+        $data = [
+            // WHM API 1
+            'api.version' => 1,
+
+            // Identify the customer's cPanel account
+            'cpanel_jsonapi_user' => strtolower($username),
+            'cpanel_jsonapi_apiversion' => 3,
+            'cpanel_jsonapi_module' => 'Email',
+            'cpanel_jsonapi_func' => 'add_pop',
+
+            // Mailbox details
+            'email' => $mailbox,
+            'domain' => $domain,
+            'password' => $password,
+            'quota' => $quota,
+            'send_welcome_email' => 0
+        ];
+
+        $ch = curl_init();
+
+        curl_setopt_array($ch, [
+            CURLOPT_URL => $url,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query($data),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => [
+                "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
+            ],
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_TIMEOUT => 30
         ]);
 
-        // $hosting = $this->pdo->prepare("SELECT * FROM hosting WHERE user_id = ? AND product_id = ?");
-        // $hosting->execute([$this->userId, $productId]);
-        // $hostingDetails = $hosting->fetch();
+        $response = curl_exec($ch);
 
-        // if (!$hostingDetails) {
-        //     echo json_encode([
-        //         'status' => 'error',
-        //         'message' => 'Product not found or does not belong to the user'
-        //     ]);
-        //     return;
-        // }
+        if (curl_errno($ch)) {
+            $error = curl_error($ch);
+            curl_close($ch);
 
-        // $username = $hostingDetails['username']; 
+            echo json_encode([
+                'status' => "error",
+                'message' => $error
+            ]);
+            return;
+        }
 
-        // $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-        // $data = [
-        //     // WHM API 1
-        //     'api.version' => 1,
+        curl_close($ch);
 
-        //     // Identify the customer's cPanel account
-        //     'cpanel_jsonapi_user' => strtolower($username),
-        //     'cpanel_jsonapi_apiversion' => 3,
-        //     'cpanel_jsonapi_module' => 'Email',
-        //     'cpanel_jsonapi_func' => 'add_pop',
+        $result = json_decode($response, true);
 
-        //     // Mailbox details
-        //     'email' => $mailbox,
-        //     'domain' => $domain,
-        //     'password' => $password,
-        //     'quota' => $quota,
-        //     'send_welcome_email' => 0
-        // ];
+        if (!is_array($result)) {
+            echo json_encode([
+                'status' => "error",
+                'message' => 'Invalid response from WHM server'
+            ]);
+            return;
+        }
 
-        // $ch = curl_init();
+        /*
+        * Check HTTP response
+        */
+        if ($httpCode !== 200) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'WHM HTTP request failed',
+                'http_code' => $httpCode
+            ]);
+            return;
+        }
 
-        // curl_setopt_array($ch, [
-        //     CURLOPT_URL => $url,
-        //     CURLOPT_POST => true,
-        //     CURLOPT_POSTFIELDS => http_build_query($data),
-        //     CURLOPT_RETURNTRANSFER => true,
-        //     CURLOPT_HTTPHEADER => [
-        //         "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
-        //     ],
-        //     CURLOPT_SSL_VERIFYPEER => true,
-        //     CURLOPT_SSL_VERIFYHOST => 2,
-        //     CURLOPT_TIMEOUT => 30
-        // ]);
+        /*
+        * Check the cPanel UAPI response
+        */
+        $uapiResult = $result['result'] ?? null;
 
-        // $response = curl_exec($ch);
+        if (
+            !is_array($uapiResult) ||
+            (int) ($uapiResult['status'] ?? 0) !== 1
+        ) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => $uapiResult['errors'][0] ??
+                            'Unable to create email account'
+            ]);
+            return;
+        }
 
-        // if (curl_errno($ch)) {
-        //     $error = curl_error($ch);
-        //     curl_close($ch);
+        $emailId = uniqid('email_', true);
 
-        //     echo json_encode([
-        //         'status' => "error",
-        //         'message' => $error
-        //     ]);
-        //     return;
-        // }
+        $createMailDatabase = $this->pdo->prepare("INSERT INTO `iruap_professional_mails` (`user_id`, `product_id`, `email_id`, `mailbox`, `domain`, `password`) VALUES (?, ?, ?, ?, ?, ?)");
+        $createMailDatabase->execute([$this->userId, $productId, $emailId, $mailbox, $domain, $password]);
 
-        // $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        if ($createMailDatabase->rowCount() === 0) {
+            echo json_encode([
+                'status' => "error",
+                'message' => 'Failed to save email account to database'
+            ]);
+            return;
+        }
 
-        // curl_close($ch);
-
-        // $result = json_decode($response, true);
-
-        // if (!is_array($result)) {
-        //     echo json_encode([
-        //         'status' => "error",
-        //         'message' => 'Invalid response from WHM server'
-        //     ]);
-        //     return;
-        // }
-
-        // /*
-        // * Check HTTP response
-        // */
-        // if ($httpCode !== 200) {
-        //     echo json_encode([
-        //         'status' => 'error',
-        //         'message' => 'WHM HTTP request failed',
-        //         'http_code' => $httpCode
-        //     ]);
-        //     return;
-        // }
-
-        // /*
-        // * Check the cPanel UAPI response
-        // */
-        // $uapiResult = $result['result'] ?? null;
-
-        // if (
-        //     !is_array($uapiResult) ||
-        //     (int) ($uapiResult['status'] ?? 0) !== 1
-        // ) {
-        //     echo json_encode([
-        //         'status' => 'error',
-        //         'message' => $uapiResult['errors'][0] ??
-        //                     'Unable to create email account'
-        //     ]);
-        //     return;
-        // }
-
-        // $emailId = uniqid('email_', true);
-
-        // $createMailDatabase = $this->pdo->prepare("INSERT INTO `iruap_professional_mails` (`user_id`, `product_id`, `email_id`, `mailbox`, `domain`, `password`) VALUES (?, ?, ?, ?, ?, ?)");
-        // $createMailDatabase->execute([$this->userId, $productId, $emailId, $mailbox, $domain, $password]);
-
-        // if ($createMailDatabase->rowCount() === 0) {
-        //     echo json_encode([
-        //         'status' => "error",
-        //         'message' => 'Failed to save email account to database'
-        //     ]);
-        //     return;
-        // }
-
-        // echo json_encode([
-        //     'status' => "success",
-        //     'message' => 'Email account created successfully',
-        //     'email' => $mailbox . '@' . $domain
-        // ]);
+        echo json_encode([
+            'status' => "success",
+            'message' => 'Email account created successfully',
+            'email' => $mailbox . '@' . $domain
+        ]);
     }
 
 
