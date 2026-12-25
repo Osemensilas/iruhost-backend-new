@@ -76,6 +76,31 @@ public function CreateEmailAccount() {
             return;
         }
 
+        $emails = $this->pdo->prepare("SELECT * FROM iruap_professional_mails WHERE user_id = ? AND product_id = ?");
+        $emails->execute([$this->userId, $productId]);
+
+        $data = $emails->fetchAll(PDO::FETCH_ASSOC);
+
+        if ($product['product_name'] === "email_basic" && count($data) > 1) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'You have reached the maximum number of email accounts for this product.'
+            ]);
+            return;
+        } elseif ($product['product_name'] === "email_professional" && count($data) >= 5) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'You have reached the maximum number of email accounts for this product.'
+            ]);
+            return;
+        }elseif ($product['product_name'] === "email_premium" && count($data) >= 10) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'You have reached the maximum number of email accounts for this product.'
+            ]);
+            return;
+        }
+
         $hosting = $this->pdo->prepare("SELECT * FROM hosting WHERE user_id = ? AND product_id = ?");
         $hosting->execute([$this->userId, $productId]);
         $hostingDetails = $hosting->fetch();
