@@ -181,6 +181,19 @@ public function CreateEmailAccount() {
             return;
         }
 
+        $emailId = uniqid('email_', true);
+
+        $createMailDatabase = $this->pdo->prepare("INSERT INTO `iruap_professional_mails` (`user_id`, `product_id`, `email_id`, `mailbox`, `domain`, `password`) VALUES (?, ?, ?, ?, ?, ?)");
+        $createMailDatabase->execute([$this->userId, $productId, $emailId, $mailbox, $domain, $password]);
+
+        if ($createMailDatabase->rowCount() === 0) {
+            echo json_encode([
+                'status' => "error",
+                'message' => 'Failed to save email account to database'
+            ]);
+            return;
+        }
+
         echo json_encode([
             'status' => "success",
             'message' => 'Email account created successfully',
