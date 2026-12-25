@@ -229,7 +229,14 @@ public function CreateEmailAccount() {
             return;
         }
 
-        $mailboxes = $this->getMailboxesByDomain($domain);
+        $stmt = $this->pdo->prepare("
+            SELECT `mailbox`, `domain`, `password`
+            FROM `iruap_professional_mails`
+            WHERE `user_id` = ?
+            AND `domain` = ?
+        ");
+        $stmt->execute([$this->userId, $domain]);
+        $mailboxes = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         $theMail = [];
 
@@ -273,40 +280,6 @@ public function CreateEmailAccount() {
             ]);
             return;
         }
-
-        // Delete mailbox from Mailcow
-        $mailcowResult = $this->deleteMailCowMailbox($mailbox);
-
-        if (!$mailcowResult['success']) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'Failed to connect to Mailcow',
-                'details' => $mailcowResult['message']
-            ]);
-            return;
-        }
-
-        // Check Mailcow response
-        $mailcowResponse = $mailcowResult['response'];
-
-        $mailcowItem = $mailcowResponse[0] ?? null;
-
-        if (
-            !$mailcowItem ||
-            ($mailcowItem['type'] ?? '') !== 'success'
-        ) {
-            echo json_encode([
-                'status' => 'error',
-                'message' => $mailcowItem['msg']
-                    ?? 'Failed to delete mailbox from Mailcow',
-                'http_code' => $mailcowResult['http_code'],
-                'mailcow_response' => $mailcowResponse
-            ]);
-            return;
-        }
-
-        // Mailcow deletion succeeded.
-        // Now delete the mailbox from your database.
 
         $stmt = $this->pdo->prepare("
             DELETE FROM `iruap_professional_mails`
@@ -401,97 +374,6 @@ public function CreateEmailAccount() {
         return [
             'success' => true,
             'message' => 'Mailbox created',
-            'response' => $result
-        ];
-    }
-
-    private function getMailboxesByDomain(string $domain): array
-    {
-        $mailCowUrl = $this->mailCowUrl;
-        $apiKey = $this->mailcowApi;
-
-        $ch = curl_init(
-            $mailCowUrl . '/api/v1/get/mailbox/all/' . urlencode($domain)
-        );
-
-        curl_setopt_array($ch, [
-            CURLOPT_HTTPGET => true,
-            CURLOPT_HTTPHEADER => [
-                'X-API-Key: ' . $apiKey
-            ],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 30
-        ]);
-
-        $response = curl_exec($ch);
-
-        if ($response === false) {
-            $error = curl_error($ch);
-            curl_close($ch);
-            throw new Exception($error);
-        }
-
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        curl_close($ch);
-
-        if ($httpCode < 200 || $httpCode >= 300) {
-            throw new Exception(
-                'Mailcow returned HTTP ' . $httpCode
-            );
-        }
-
-        return json_decode($response, true) ?? [];
-    }
-
-    private function deleteMailCowMailbox(string $mailbox): array
-    {
-        $mailCowUrl = $this->mailCowUrl;
-        $apiKey = $this->mailcowApi;
-
-        $payload = [
-            'items' => [
-                $mailbox
-            ]
-        ];
-
-        $ch = curl_init(
-            rtrim($mailCowUrl, '/') . '/api/v1/delete/mailbox'
-        );
-
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode($payload),
-            CURLOPT_HTTPHEADER => [
-                'Content-Type: application/json',
-                'Accept: application/json',
-                'X-API-Key: ' . $apiKey
-            ],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 30
-        ]);
-
-        $response = curl_exec($ch);
-
-        if ($response === false) {
-            $error = curl_error($ch);
-            curl_close($ch);
-
-            return [
-                'success' => false,
-                'message' => $error
-            ];
-        }
-
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        curl_close($ch);
-
-        $result = json_decode($response, true);
-
-        return [
-            'success' => true,
-            'http_code' => $httpCode,
             'response' => $result
         ];
     }
