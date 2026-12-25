@@ -220,6 +220,7 @@ public function CreateEmailAccount() {
         }
 
         $domain = $_GET['domain'] ?? null;
+        $productId = $_GET['productId'] ?? null;
 
         if (!$domain) {
             echo json_encode([
@@ -229,14 +230,21 @@ public function CreateEmailAccount() {
             return;
         }
 
-        $stmt = $this->pdo->prepare("
-            SELECT `mailbox`, `domain`, `password`
-            FROM `iruap_professional_mails`
-            WHERE `user_id` = ?
-            AND `domain` = ?
-        ");
-        $stmt->execute([$this->userId, $domain]);
-        $mailboxes = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $hosting = $this->pdo->prepare("SELECT * FROM hosting WHERE user_id = ? AND product_id = ?");
+        $hosting->execute([$this->userId, $productId]);
+        $hostingDetails = $hosting->fetch();
+
+        if (!$hostingDetails) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Product not found or does not belong to the user'
+            ]);
+            return;
+        }
+
+        $username = $hostingDetails['username']; 
+
+        $mailboxes = $this->getMailboxesByDomain($domain, $username);
 
         $theMail = [];
 
@@ -280,6 +288,40 @@ public function CreateEmailAccount() {
             ]);
             return;
         }
+
+        // Delete mailbox from Mailcow
+        $mailcowResult = $this->deleteMailCowMailbox($mailbox);
+
+        if (!$mailcowResult['success']) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Failed to connect to Mailcow',
+                'details' => $mailcowResult['message']
+            ]);
+            return;
+        }
+
+        // Check Mailcow response
+        $mailcowResponse = $mailcowResult['response'];
+
+        $mailcowItem = $mailcowResponse[0] ?? null;
+
+        if (
+            !$mailcowItem ||
+            ($mailcowItem['type'] ?? '') !== 'success'
+        ) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => $mailcowItem['msg']
+                    ?? 'Failed to delete mailbox from Mailcow',
+                'http_code' => $mailcowResult['http_code'],
+                'mailcow_response' => $mailcowResponse
+            ]);
+            return;
+        }
+
+        // Mailcow deletion succeeded.
+        // Now delete the mailbox from your database.
 
         $stmt = $this->pdo->prepare("
             DELETE FROM `iruap_professional_mails`
@@ -374,6 +416,158 @@ public function CreateEmailAccount() {
         return [
             'success' => true,
             'message' => 'Mailbox created',
+            'response' => $result
+        ];
+    }
+
+    
+    private function getMailboxesByDomain(string $domain, string $username): array
+    {
+        $url = "https://{$this->whmHostname}:2087/json-api/cpanel";
+        
+        $data = [
+            'api.version' => 1,
+
+            'cpanel_jsonapi_user' => strtolower($username),
+            'cpanel_jsonapi_apiversion' => 3,
+            'cpanel_jsonapi_module' => 'Email',
+            'cpanel_jsonapi_func' => 'list_pops'
+        ];
+
+        $ch = curl_init();
+
+        curl_setopt_array($ch, [
+            CURLOPT_URL => $url,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query($data),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => [
+                "Authorization: whm {$this->whmUsername}:{$this->whmApiToken}"
+            ],
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_TIMEOUT => 30
+        ]);
+
+        $response = curl_exec($ch);
+
+        if (curl_errno($ch)) {
+            $error = curl_error($ch);
+            curl_close($ch);
+
+            return [
+                'status' => 'error',
+                'message' => $error
+            ];
+        }
+
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+        curl_close($ch);
+
+        $result = json_decode($response, true);
+
+        if (!is_array($result)) {
+            return [
+                'status' => 'error',
+                'message' => 'Invalid response from WHM server'
+            ];
+        }
+
+        /*
+        * Check HTTP response
+        */
+        if ($httpCode !== 200) {
+            return [
+                'status' => 'error',
+                'message' => 'WHM HTTP request failed',
+                'http_code' => $httpCode
+            ];
+        }
+
+        /*
+        * Check cPanel UAPI response
+        */
+        $uapiResult = $result['result'] ?? null;
+
+        if (
+            !is_array($uapiResult) ||
+            (int) ($uapiResult['status'] ?? 0) !== 1
+        ) {
+            return [
+                'status' => 'error',
+                'message' => $uapiResult['errors'][0] ?? 
+                            'Unable to retrieve email accounts'
+            ];
+        }
+
+        /*
+        * Get email accounts
+        */
+        $mailboxes = $uapiResult['data'] ?? [];
+
+        /*
+        * Filter by domain
+        */
+        $mailboxes = array_filter($mailboxes, function ($mailbox) use ($domain) {
+            return strtolower($mailbox['domain'] ?? '') === strtolower($domain);
+        });
+
+        return [
+            'status' => 'success',
+            'mailboxes' => array_values($mailboxes)
+        ];
+    }
+
+
+    private function deleteMailCowMailbox(string $mailbox): array
+    {
+        $mailCowUrl = $this->mailCowUrl;
+        $apiKey = $this->mailcowApi;
+
+        $payload = [
+            'items' => [
+                $mailbox
+            ]
+        ];
+
+        $ch = curl_init(
+            rtrim($mailCowUrl, '/') . '/api/v1/delete/mailbox'
+        );
+
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($payload),
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: application/json',
+                'Accept: application/json',
+                'X-API-Key: ' . $apiKey
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 30
+        ]);
+
+        $response = curl_exec($ch);
+
+        if ($response === false) {
+            $error = curl_error($ch);
+            curl_close($ch);
+
+            return [
+                'success' => false,
+                'message' => $error
+            ];
+        }
+
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+        curl_close($ch);
+
+        $result = json_decode($response, true);
+
+        return [
+            'success' => true,
+            'http_code' => $httpCode,
             'response' => $result
         ];
     }
