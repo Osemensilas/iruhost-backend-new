@@ -270,7 +270,7 @@ class ChatsController{
         }
 
         $userRow = $userStmt->fetch(PDO::FETCH_ASSOC);
-        $name = $userRow['name'] ?? 'User';
+        $name = $userRow['firstname'] . " " . $userRow['lastname'] ?? 'User';
         $email = $userRow['email'] ?? '';
 
         $parts = preg_split('/\s+/', trim($name));
