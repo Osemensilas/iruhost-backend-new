@@ -79,6 +79,7 @@ $router->post('/api/send-ticket', [SupportController::class, 'OpenTicket']);
 $router->get('/api/user-tickets', [SupportController::class, 'GetTickets']);
 $router->get('/api/unresolved-tickets', [SupportController::class, 'GetUnresolvedTickets']);
 $router->get('/api/get-support-chats', [ChatsController::class, 'GetSupportMessages']);
+$router->post('/api/post-support-message', [ChatsController::class, 'PostSupportReply']);
 
 /*Chat Box Url*/
 $router->post('/api/chat-registration', [ChatsController::class, 'CreateChatUser']);

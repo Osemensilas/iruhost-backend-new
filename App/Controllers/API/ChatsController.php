@@ -225,4 +225,162 @@ class ChatsController{
             ]);
         }
     }
+
+    public function PostSupportReply(){
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['status' => 'error', 'message' => 'Invalid request method']);
+            return;
+        }
+
+        $ticketId = htmlspecialchars($_POST['ticket_id'] ?? '', ENT_QUOTES, 'UTF-8');;
+        $message = htmlspecialchars($_POST['message'] ?? '', ENT_QUOTES, 'UTF-8');
+        $image = '';
+
+        if (empty($ticketId) || empty($message)){
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'All field required'
+            ]);
+            return;
+        }
+
+        if (isset($_FILES['image']) && !empty($_FILES['image']['name'])) {
+            $uploadDir = __DIR__ . "../../../../public/uploads/";
+
+            $filename   = time() . "_" . basename($_FILES['image']['name']);
+            $targetFile = $uploadDir . $filename;
+
+            if (move_uploaded_file($_FILES['image']['tmp_name'], $targetFile)) {
+                $image = $filename;
+            } else {
+                echo json_encode(['status' => 'error', 'message' => 'Image upload failed']);
+                return;
+            }
+        }
+
+        $userStmt = $this->pdo->prepare("SELECT * FROM `users` WHERE user_id = ?");
+        $userStmt->execute([$this->userId]);
+
+        if ($userStmt->rowCount() === 0){
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'User not found'
+            ]);
+            return;
+        }
+
+        $userRow = $userStmt->fetch(PDO::FETCH_ASSOC);
+        $name = $userRow['name'] ?? 'User';
+        $email = $userRow['email'] ?? '';
+
+        $parts = preg_split('/\s+/', trim($name));
+
+        $avatar = strtoupper(
+            substr($parts[0], 0, 1) . 
+            (isset($parts[1]) ? substr($parts[1], 0, 1) : '')
+        );
+
+        $stmtTickets = $this->pdo->prepare("INSERT INTO `support_chats`(`ticket_id`, `sender_id`, `sender`, `reciever_id`, `message`, `status`, `image`, `avatar`) VALUES (?,?,?,?,?,?,?,?)");
+        $result = $stmtTickets->execute([$ticketId, $this->userId, $name, 'admin', $message, 'not opened', $image, $avatar]);
+
+        if (!$result){
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'no message found'
+            ]);
+            return;
+        }
+
+        $this->sendEmail($message, $email, $name);
+
+        echo json_encode([
+            'status' => 'success',
+            'message' => 'message sent'
+        ]);
+    }
+
+   
+    private function sendEmail($message, $email, $name){
+
+        $subject = "Support Ticket Message";
+
+        $mail = new PHPMailer(true);
+
+        try {
+            $mail->isSMTP();
+            $mail->Host = $this->smtpHost;
+            $mail->SMTPAuth = true;
+            $mail->Username = $this->smtpUsername;
+            $mail->Password = $this->smtpPassword;
+            $mail->SMTPSecure = $this->smtpEncryption;
+            $mail->Port = $this->smtpPort;
+
+            $mail->setFrom('noreply@iruhost.com', 'IruHost');
+            $mail->addAddress($email, $name);
+            $mail->addAddress('osemensilas@gmail.com');
+
+            $mail->isHTML(true);
+            $mail->Subject = $subject;
+
+            $safeName = htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
+            $safeMessage = nl2br(htmlspecialchars($message, ENT_QUOTES, 'UTF-8'));
+
+            $mail->Body = "
+                <div style='font-family: Arial, sans-serif; background-color: #f6f8fb; padding: 30px;'>
+                    <div style='max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); padding: 30px;'>
+
+                        <h2 style='color: #1a1a1a; text-align: center; margin-bottom: 20px;'>
+                            Support Ticket Received
+                        </h2>
+
+                        <p style='color: #333; line-height: 1.6;'>
+                            Hello {$safeName},
+                        </p>
+
+                        <p style='color: #333; line-height: 1.6;'>
+                            Your support ticket message has been successfully received.
+                            Our support team will review it and get back to you as soon as possible.
+                        </p>
+
+                        <div style='background: #f6f8fb; padding: 15px; border-radius: 6px; margin-top: 20px;'>
+                            <p style='color: #333; line-height: 1.6; margin: 0;'>
+                                <strong>Your message:</strong>
+                            </p>
+                            <p style='color: #333; line-height: 1.6; margin-bottom: 0;'>
+                                {$safeMessage}
+                            </p>
+                        </div>
+
+                        <p style='color: #333; line-height: 1.6; margin-top: 25px;'>
+                            Best regards,<br>
+                            The IruHost Team
+                        </p>
+
+                        <div style='text-align: center; color: #777; font-size: 13px; margin-top: 30px;'>
+                            Thank you for choosing <strong>IruHost</strong>.<br>
+                            Need help? Contact us at
+                            <a href='mailto:support@iruhost.com' style='color: #007bff;'>
+                                support@iruhost.com
+                            </a>
+
+                            <div style='margin-top: 20px;'>
+                                <img src='https://iruhost.com/logo.png'
+                                    alt='IruHost Logo'
+                                    style='display: block; margin: 20px auto; width: 60px; height: 60px; object-fit: contain;'>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            ";
+
+            $mail->AltBody = "Hello {$name},\n\nYour support ticket message has been received. Our support team will get back to you as soon as possible.\n\nYour message:\n{$message}\n\nBest regards,\nThe IruHost Team";
+
+            $mail->send();
+
+        } catch (Exception $err) {
+            error_log("Email sending failed: " . $err->getMessage());
+        }
+    }
+
 }
